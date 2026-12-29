@@ -1,0 +1,103 @@
+# 发布与在线更新
+
+## 当前发布约定
+
+- GitHub 仓库：[heyvye/hongguo-mini](https://github.com/heyvye/hongguo-mini)。
+- 当前版本：`1.0.0`，`versionCode=1`，tag 为 `v1.0.0`。
+- 应用 ID：`com.heyvye.hgmini`；当前最低系统为 API 26。
+- Release 包仅打包 `arm64-v8a`；源码仍保留 `arm64-v8a` 与 `armeabi-v7a` 两种架构的 Core 库。
+- 本项目使用独立的新签名证书，与旧项目/旧包名 `com.hongguo.android` 的应用互不覆盖，也不能直接覆盖安装旧版。新包卸载重装会清空该应用自己的私有数据，不会影响旧项目的数据。
+- 正式版更新清单地址：<https://github.com/heyvye/hongguo-mini/releases/latest/download/update.json>。
+- 自动检查开关开启时，每次重新启动应用在后台检查一次；有兼容新版时提醒。下载与系统安装均需用户操作，更新窗口支持直连、三条加速线路及自动切换。
+
+## 签名必须保持连续
+
+本项目使用专用发布签名密钥，密钥及 `release-signing.properties` 只保存在发布机器本地：
+
+- 密钥文件：`C:\Users\ryany\.android\hongguo-mini-release.jks`
+- 本地签名配置：项目根目录的 `release-signing.properties`（已在 `.gitignore` 中忽略）
+  - `storeFile`
+  - `storePassword`
+  - `keyAlias`
+  - `keyPassword`
+
+也支持通过环境变量 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD` 提供同样的配置。
+
+`release-signing.sha256` 保存的是**新签名证书的公开 SHA-256 指纹**。它可以随源码发布，但不能用于签名，也不是 APK 文件的 SHA-256。每次发布前用 Android SDK 的 `apksigner verify --print-certs <最终APK路径>` 读取证书指纹，与该文件核对；指纹变化时应停止发布并找回原密钥，而不是直接更新指纹文件掩盖变化。
+
+不得将 `.keystore`、`.jks`、`release-signing.properties`、私钥、密码、GitHub 凭据、本机 `local.properties`、SDK 或构建缓存提交到仓库或上传为 release 附件。请在发布机器外另行备份密钥及必要访问资料。
+
+后续 `1.0.0` 及以后版本必须继续使用同一签名。若签名发生变化，已安装用户无法直接覆盖升级，只能卸载重装，该操作会删除设备身份、收藏、历史与应用私有缓存，不能描述为无损升级。本项目没有预置 CI 签名密钥。
+
+## 构建与验证
+
+发布机器需配置好 `release-signing.properties`，版本号取自 `app/build.gradle.kts`：
+
+```powershell
+.\gradlew.bat :app:assembleRelease :app:testDebugUnitTest :app:lintRelease
+```
+
+在 macOS 和 Linux 上使用 `./gradlew`。Release 会启用 R8 代码/资源精简、关闭调试、按新证书签名，并只打包 `arm64-v8a`。若缺少签名配置，会生成未签名包而不是自动使用 debug 签名，请先补好本地签名配置。
+
+发布 APK 为 `app/build/outputs/apk/release/app-release.apk`。打包脚本会拒绝可调试 APK 或签名证书不符的 APK。
+
+版本号从 `1.0.0` / `versionCode=1` 起递增。同一版本名/版本号只能对应同一份发布内容；后续修复请提升 `versionCode` 和 `versionName`。
+
+发布前核对最终 APK 的真实包名、versionCode、versionName、minSdk 和签名证书。清单中的版本名称和最低系统版本必须与 APK 完全一致。若构建后又重新签名或改动 APK，必须重新计算文件大小及 SHA-256。
+
+设备可用时还应运行真机验证，至少检查首页、刷剧、发现、详情、多季切换、横屏布局、播放/选集/弹幕/评论、片单、账号切换、下载与 Core/应用更新入口。每次发布的实际测试结果记录在 `VALIDATION.md`，不要将 JVM 校验通过等同于真实设备测试已完成。
+
+## 生成 update.json
+
+清单 schemaVersion 固定为 1，包含以下字段：
+
+| 字段 | 要求 |
+| --- | --- |
+| `schemaVersion` | 整数 `1` |
+| `applicationId` | `com.heyvye.hgmini` |
+| `versionCode` | 正整数，且高于客户端已安装版本才会提示更新 |
+| `versionName` | 与最终 APK 完全一致，仅用于显示 |
+| `apkUrl` | 本仓库 `releases/download/<tag>/<APK文件名>` 下的 HTTPS 地址，不带账号、query 或 fragment |
+| `sha256` | 最终 APK 文件的 64 位十六进制 SHA-256 |
+| `sizeBytes` | 最终 APK 的真实字节数，最大 150 MiB（157286400 字节） |
+| `minSdk` | 与 APK 的最低 Android API 一致；当前为 26 |
+| `notes` | 字符串形式的更新说明 |
+| `publishedAt` | 可选发布时间字符串，建议使用 UTC ISO 8601 |
+
+`update.json` 不得超过 128 KiB。APK 地址不能使用 `latest/download` 或外部网盘地址，应明确指向本次 tag 的 APK，保证清单与安装包对应。
+
+仓库提供 `scripts/prepare-release.ps1` 生成发布资产。先提交本次全部源码和文档，使 Git 工作区干净；确保 `ANDROID_HOME` 指向包含 Build Tools 36.0.0 的 Android SDK，然后从项目目录执行：
+
+```powershell
+pwsh -File scripts/prepare-release.ps1
+```
+
+脚本可在 Windows 与 macOS / Linux 的 PowerShell 7 下运行，按系统选用 Build Tools 中的 `aapt` / `apksigner`。脚本默认读取已构建的 `app/build/outputs/apk/release/app-release.apk`，从 APK 提取包名、版本和 minSdk，并核对签名指纹；源码有未提交修改或未跟踪文件时会停止。它把以下资产写入项目上级的 `../dist/`：
+
+- `hongguo-mini-<版本>.apk`：最终 APK。
+- `hongguo-mini-<版本>-source.zip`：由当前干净的 Git HEAD 通过 `git archive` 生成的对应源码。
+- `update.json`：从实际 APK 提取的版本、大小、哈希和固定仓库下载地址。
+- `SHA256SUMS-<版本>.txt`：APK、源码 ZIP 和清单的 SHA-256。
+
+可通过 `-Apk`、`-OutputDirectory`、`-Repository` 显式调整输入和目标；本应用正式更新源保持 `heyvye/hongguo-mini`。后续发布还需更新脚本中的版本说明 `notes`，确认打包的源码 HEAD 与 APK 对应，再为该 HEAD 创建版本 tag。
+
+上传附件名必须与清单中的 `apkUrl` 完全一致。生成发布资产后，不要对 APK 再次签名或修改；如有变化，应重新执行检查及资产生成。
+
+## 上传到 GitHub Releases
+
+1. 将本次对应的应用源码、Gradle wrapper、构建配置、许可证和改动说明提交至仓库，再创建对应 tag。
+2. 在该 tag 创建 release，可先保留为草稿，上传脚本生成的 APK、源码 ZIP、`update.json` 和 `SHA256SUMS-<版本>.txt`。签名公开指纹与版本说明也可一并提供，私钥始终留在本地。
+3. 确认该 tag 可以取得对应完整源码。应用按 GPL-3.0-only 分发，不能只上传 APK 而遗漏该版本的对应源码；来源和通知见 `THIRD_PARTY_NOTICES.md`。
+4. 使用 `v<APK 版本名>` 作为 tag，例如 `1.0.0` 对应 `v1.0.0`。上传的清单和 APK 都对应这个 tag。
+5. 匿名访问 `releases/latest/download/update.json` 验证正式版清单，核对指向的 tag、APK 文件名、文件大小和哈希。校验清单指向的 APK 与本地发布 APK 逐字节一致。
+6. 在已安装旧版且签名一致的测试设备上，手动检查更新，核对显示版本、下载进度、安装来源权限、系统安装交接与安装后的数据保留。
+
+清单和 APK 均走匿名 HTTPS。客户端只接受 GitHub、其明确的 release asset 主机，以及 `UpdateSources.kt` 中固定的 `gh-proxy.com`、`ghfast.top`、`gh.monlor.com` 加速主机。代理请求只包装公开 GitHub Release 地址；不接受任意转发目标或嵌套代理，支持必要的 HTTPS 重定向。任何 GitHub 认证都只用于发布机器上的上传操作，不能嵌入 APK 或 update.json。
+
+清单 `apkUrl` 仍必须填写本仓库的 GitHub 原始地址，不能换成代理 URL；客户端自行构造加速请求。README 的下载区可列出对应加速下载链接，供用户手动下载。更换代理服务时，应更新固定白名单并实测匿名清单、跳转和完整 APK 哈希，不能仅检查首页 HTTP 200。
+
+## 发布后调整
+
+清单若有文件名或哈希笔误，应先停止推广并更正清单；APK 字节一旦变化，必须同步更新大小与哈希。应用只接受更高 versionCode，不提供版本降级通道。需要修复已发布版本时，应发布新的更高版本，而不是让旧 versionCode 冒充更新。
+
+不要向用户承诺自动下载或静默安装。应用只自动检查元数据，用户点按钮后才下载，并由系统安装界面最终确认。
