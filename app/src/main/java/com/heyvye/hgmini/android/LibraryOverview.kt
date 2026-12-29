@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +69,11 @@ internal fun LibraryOverview(
     }
     val history = remember(state.history) { state.history.associateBy { it.card.id } }
     val following = remember(state.following) { state.following.associateBy { it.card.id } }
+    val visibleUpdateCount = remember(state.following, items.watching) {
+        val shown = items.watching.mapTo(HashSet()) { it.card.id }
+        state.following.count { it.newEpisodeCount > 0 && it.card.id !in shown }
+    }
+    val allUpdateCount = remember(state.following) { state.following.count { it.newEpisodeCount > 0 } }
     val error = state.libraryError ?: state.historyError ?: state.chaseFavoritesError
     LazyColumn(
         Modifier.fillMaxSize().testTag("overview_list"),
@@ -89,9 +93,10 @@ internal fun LibraryOverview(
         }
         if (state.following.isNotEmpty()) item(key = "following") {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                val count = state.following.count { it.newEpisodeCount > 0 }
+                val count = visibleUpdateCount
                 val hint = when {
                     count > 0 -> "$count 部有更新"
+                    allUpdateCount > 0 -> "已在继续观看"
                     state.following.all { it.isCaughtUp(history[it.card.id]) } -> "已全部追平"
                     else -> "暂无更新"
                 }
@@ -187,28 +192,33 @@ private fun OverviewPosters(
 private fun OverviewUpdateRow(show: FollowingEntry, action: String, onOpen: () -> Unit) {
     val card = show.card
     Row(Modifier.testTag("overview_update_${card.id}").fillMaxWidth()
-        .clickable(role = Role.Button, onClick = onOpen).padding(vertical = 9.dp),
+        .clickable(role = Role.Button, onClick = onOpen).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Cover(card.cover, card.title, Modifier.size(46.dp, 60.dp).clip(RoundedCornerShape(7.dp)).background(Cream))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(card.title, fontSize = 15.sp, color = Ink, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = maxWidth < 141.dp
+        Cover(card.cover, card.title, Modifier.size(64.dp, 84.dp).clip(RoundedCornerShape(9.dp)).background(Cream))
+        Column(
+            modifier = Modifier.weight(1f).height(84.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(card.title, fontSize = 15.sp, lineHeight = 20.sp, color = Ink, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(buildAnnotatedString {
                     pushStyle(SpanStyle(color = AccentInk))
                     append("更新至 ${card.episodeCount} 集")
                     pop()
-                    append(if (compact) "\n" else " · ")
-                    append("新增 ${show.newEpisodeCount} 集")
-                }, style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp), color = Muted)
+                    append(" · 新增 ${show.newEpisodeCount} 集")
+                }, fontSize = 12.sp, lineHeight = 16.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Surface(shape = RoundedCornerShape(22.dp), color = SoftOrange) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(AppIcons.PlayFilled, null, Modifier.size(14.dp), tint = AccentInk)
-                Text(action, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AccentInk)
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = SoftOrange,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(AppIcons.PlayFilled, null, Modifier.size(14.dp), tint = AccentInk)
+                    Text(action, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AccentInk)
+                }
             }
         }
     }
