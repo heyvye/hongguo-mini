@@ -51,6 +51,7 @@ internal fun PlaybackSpeedRuler(
     val preview by rememberUpdatedState(onPreview)
     val commit by rememberUpdatedState(onCommit)
     val cancelPreview by rememberUpdatedState(onCancel)
+    val accent = PlayerOverlayAccent
     val labelSize = with(LocalDensity.current) { 11.sp.toDp() }
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -135,13 +136,13 @@ internal fun PlaybackSpeedRuler(
             }
         }
         val top = 2.dp.toPx()
-        drawLine(PlayerOverlayAccent, Offset(center.x, top), Offset(center.x, baseline + 3.dp.toPx()),
+        drawLine(accent, Offset(center.x, top), Offset(center.x, baseline + 3.dp.toPx()),
             strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
         drawPath(Path().apply {
             moveTo(center.x - 6.dp.toPx(), top)
             lineTo(center.x + 6.dp.toPx(), top)
             lineTo(center.x, top + 8.dp.toPx())
             close()
-        }, PlayerOverlayAccent)
+        }, accent)
     }
 }

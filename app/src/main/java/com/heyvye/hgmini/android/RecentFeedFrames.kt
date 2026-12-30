@@ -3,6 +3,7 @@ package com.heyvye.hgmini
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -43,7 +44,14 @@ internal class RecentFeedFrames(
     private val thumbnailLimit: Int = 4 * 1024 * 1024,
     private val fileLimit: Long = 32L * 1024 * 1024,
 ) {
-    internal class Frame(val bitmap: Bitmap, val placement: FeedFramePlacement, val episodeId: String)
+    internal class Frame(val bitmap: Bitmap, val aspect: Float, val episodeId: String) {
+        fun matches(framing: PlayerFraming): Boolean {
+            val picture = framing.picture
+            if (picture.width <= 0 || picture.height <= 0 || aspect <= 0f) return false
+            val target = picture.width.toFloat() / picture.height
+            return abs(target - aspect) <= maxOf(0.02f, aspect * 0.02f)
+        }
+    }
     private class Entry(val fileId: Long, val thumbnail: Frame, val target: FrameEpisodeTarget) {
         var fileBytes = 0L
     }
@@ -119,7 +127,7 @@ internal class RecentFeedFrames(
             if (hot[id] != null || entry.fileBytes == 0L) continue
             val bitmap = withContext(feedFrameIo) { session.read(entry.fileId) } ?: continue
             if (entries[id] !== entry) continue
-            keepHot(id, Frame(bitmap, entry.thumbnail.placement, entry.thumbnail.episodeId))
+            keepHot(id, Frame(bitmap, entry.thumbnail.aspect, entry.thumbnail.episodeId))
         }
     }
 
@@ -129,7 +137,7 @@ internal class RecentFeedFrames(
         val small = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt().coerceAtLeast(1),
             (bitmap.height * scale).roundToInt().coerceAtLeast(1), true)
         forget(cardId)
-        val entry = Entry(++nextFile, Frame(small, frame.placement, frame.episodeId),
+        val entry = Entry(++nextFile, Frame(small, frame.aspect, frame.episodeId),
             FrameEpisodeTarget(frame.episodeId, detail, history))
         entries[cardId] = entry
         order.add(cardId)
@@ -165,28 +173,30 @@ internal class RecentFeedFrames(
             val view = handoff.renderedView(cardId, player) ?: return@repeat
             val surface = view.videoSurfaceView as? SurfaceView ?: return@repeat
             if (!surface.isAttachedToWindow || !surface.holder.surface.isValid || view.width <= 0 || view.height <= 0) return@repeat
-            // Wait for the shared PlayerView to leave the episode screen and adopt the feed's actual bounds.
+            // Wait for the shared PlayerView to leave the episode screen and adopt the feed's actual framing.
             val viewport = handoff.surfaceViewport ?: return@repeat
-            if (handoff.feedOffsetY == null || view.width != viewport.width.roundToInt() ||
-                view.height != viewport.height.roundToInt()) return@repeat
+            val framing = handoff.surfaceFraming ?: return@repeat
+            if (handoff.feedOffsetY == null || view.width != framing.viewWidth || view.height != framing.viewHeight ||
+                framing.picture.width <= 0 || framing.picture.height <= 0) return@repeat
             val size = player.videoSize
             val source = IntSize(size.displayWidth, size.height)
             if (source.width <= 0 || source.height <= 0) return@repeat
-            val placement = FeedFramePlacement.measured(view, surface, source)
-            val allowZoom = view.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
-            if (!placement.matchesFeed(allowZoom)) return@repeat
-            val bitmap = copyVideoFrame(surface.holder.surface, surface.width, surface.height, maxEdge = 640) ?: return@repeat
+            val sourceRect = visibleSourceRect(framing, surface.width, surface.height)
+            val bitmap = copyVideoFrame(surface.holder.surface, surface.width, surface.height, maxEdge = 640,
+                sourceRect = sourceRect) ?: return@repeat
             if (activeGeneration != generation || handoff.renderedView(cardId, player) !== view ||
                 view.videoSurfaceView !== surface ||
                 player.currentMediaItem?.mediaId != mediaId || player.playerError != null) {
                 bitmap.recycle()
                 return
             }
-            if (handoff.feedOffsetY == null || handoff.surfaceViewport != viewport || player.videoSize != size) {
+            if (handoff.feedOffsetY == null || handoff.surfaceViewport != viewport ||
+                handoff.surfaceFraming != framing || player.videoSize != size) {
                 bitmap.recycle()
                 return@repeat
             }
-            rememberFrame(cardId, Frame(bitmap, placement, episodeId), detail, history)
+            val aspect = framing.picture.width.toFloat() / framing.picture.height
+            rememberFrame(cardId, Frame(bitmap, aspect, episodeId), detail, history)
             return
         }
     }
@@ -268,75 +278,53 @@ private class FeedFrameFiles(private val cacheDir: () -> File) {
     }
 }
 
-/** Keep the full source ratio even when PixelCopy downsamples a cropped SurfaceView. */
-internal class FeedFramePlacement(
-    private val playerSize: IntSize,
-    private val video: IntRect,
-    private val source: IntSize = video.size,
-) {
-    fun matchesFeed(allowZoom: Boolean): Boolean = matches(expectedBounds(playerSize, allowZoom))
-
-    fun inPage(pageSize: IntSize, allowZoom: Boolean): IntRect {
-        val expected = expectedBounds(pageSize, allowZoom)
-        return if (pageSize == playerSize && matches(expected)) video else expected
-    }
-
-    // Native layout and pixel-aspect correction can round an edge by one pixel.
-    private fun matches(expected: IntRect) = abs(video.left - expected.left) <= 1 &&
-        abs(video.top - expected.top) <= 1 && abs(video.right - expected.right) <= 1 &&
-        abs(video.bottom - expected.bottom) <= 1
-
-    private fun expectedBounds(target: IntSize, allowZoom: Boolean): IntRect {
-        val zoom = allowZoom && feedAspectMode(source.width, source.height, target.width, target.height) == PlayerAspectMode.ZOOM
-        val ratio = source.width.toFloat() / source.height
-        val difference = ratio / (target.width.toFloat() / target.height) - 1f
-        // Match Media3's AspectRatioFrameLayout, including its 1% tolerance and pixel truncation.
-        val size = when {
-            abs(difference) <= 0.01f -> target
-            (difference > 0f) == zoom -> IntSize((target.height * ratio).toInt(), target.height)
-            else -> IntSize(target.width, (target.width / ratio).toInt())
-        }
-        return IntRect(IntOffset((target.width - size.width) / 2, (target.height - size.height) / 2), size)
-    }
-
-    companion object {
-        fun measured(player: View, surface: View, source: IntSize): FeedFramePlacement {
-            val playerOrigin = IntArray(2).also(player::getLocationInWindow)
-            val surfaceOrigin = IntArray(2).also(surface::getLocationInWindow)
-            val offset = IntOffset(surfaceOrigin[0] - playerOrigin[0], surfaceOrigin[1] - playerOrigin[1])
-            return FeedFramePlacement(IntSize(player.width, player.height), IntRect(offset, IntSize(surface.width, surface.height)), source)
-        }
-    }
-}
-
+/** Draws a cached visible-picture crop in the exact screen rectangle of the current feed framing. */
 @Composable
 internal fun ReturnFeedFrame(
-    frame: RecentFeedFrames.Frame, allowZoom: Boolean, modifier: Modifier,
+    frame: RecentFeedFrames.Frame, framing: PlayerFraming, modifier: Modifier,
 ) {
     val bitmap = remember(frame) { frame.bitmap.asImageBitmap() }
     Canvas(modifier) {
-        if (size.isEmpty()) return@Canvas
-        val video = frame.placement.inPage(IntSize(size.width.roundToInt(), size.height.roundToInt()), allowZoom)
-        drawImage(bitmap, dstOffset = video.topLeft, dstSize = video.size)
+        if (size.isEmpty() || framing.viewportWidth <= 0 || framing.viewportHeight <= 0) return@Canvas
+        val scaleX = size.width / framing.viewportWidth
+        val scaleY = size.height / framing.viewportHeight
+        val picture = framing.picture
+        val offset = IntOffset((picture.left * scaleX).roundToInt(), (picture.top * scaleY).roundToInt())
+        val dst = IntSize((picture.width * scaleX).roundToInt(), (picture.height * scaleY).roundToInt())
+        if (dst.width <= 0 || dst.height <= 0) return@Canvas
+        drawImage(bitmap, dstOffset = offset, dstSize = dst)
     }
 }
 
 private val mainHandler = Handler(Looper.getMainLooper())
 
-internal suspend fun copyVideoFrame(surface: Surface, width: Int, height: Int, maxEdge: Int): Bitmap? {
-    if (width <= 0 || height <= 0) return null
-    val scale = minOf(1f, maxEdge.toFloat() / maxOf(width, height))
-    val bitmap = Bitmap.createBitmap((width * scale).roundToInt().coerceAtLeast(1),
-        (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+internal suspend fun copyVideoFrame(
+    surface: Surface,
+    width: Int,
+    height: Int,
+    maxEdge: Int,
+    sourceRect: Rect? = null,
+): Bitmap? {
+    val sourceWidth = sourceRect?.width()?.takeIf { it > 0 } ?: width
+    val sourceHeight = sourceRect?.height()?.takeIf { it > 0 } ?: height
+    if (sourceWidth <= 0 || sourceHeight <= 0) return null
+    val scale = minOf(1f, maxEdge.toFloat() / maxOf(sourceWidth, sourceHeight))
+    val bitmap = Bitmap.createBitmap((sourceWidth * scale).roundToInt().coerceAtLeast(1),
+        (sourceHeight * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     return suspendCancellableCoroutine { continuation ->
         try {
-            PixelCopy.request(surface, bitmap, { result ->
+            val finish = PixelCopy.OnPixelCopyFinishedListener { result ->
                 if (result == PixelCopy.SUCCESS && continuation.isActive) continuation.resume(bitmap)
                 else {
                     bitmap.recycle()
                     if (continuation.isActive) continuation.resume(null)
                 }
-            }, mainHandler)
+            }
+            if (sourceRect != null) {
+                PixelCopy.request(surface, sourceRect, bitmap, finish, mainHandler)
+            } else {
+                PixelCopy.request(surface, bitmap, finish, mainHandler)
+            }
         } catch (_: IllegalArgumentException) {
             // The platform can destroy the Surface between the validity check and the request.
             bitmap.recycle()

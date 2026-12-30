@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +56,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 private val speedTint = Color.White.copy(alpha = .10f)
-private val speedInk = Color(0xFF251812)
+private val speedInk: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.playerAccentInk
 
 @Composable
 private fun SpeedReadout(selection: SpeedSelection, size: Int, color: Color) {
@@ -69,6 +71,7 @@ private fun SpeedReadout(selection: SpeedSelection, size: Int, color: Color) {
 
 @Composable
 internal fun GlassSpeedCard(selection: SpeedSelection, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val accent = PlayerOverlayAccent
     Column(modifier.fillMaxWidth().padding(15.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
@@ -76,9 +79,9 @@ internal fun GlassSpeedCard(selection: SpeedSelection, onDismiss: () -> Unit, mo
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Canvas(Modifier.size(16.dp)) {
                         val pen = 1.5.dp.toPx()
-                        drawArc(PlayerOverlayAccent, 145f, 250f, false, Offset(pen, pen),
+                        drawArc(accent, 145f, 250f, false, Offset(pen, pen),
                             Size(size.width - 2 * pen, size.height - 2 * pen), style = Stroke(pen, cap = StrokeCap.Round))
-                        drawLine(PlayerOverlayAccent, center, Offset(size.width * .69f, size.height * .33f), pen, StrokeCap.Round)
+                        drawLine(accent, center, Offset(size.width * .69f, size.height * .33f), pen, StrokeCap.Round)
                     }
                     Text("播放倍速", fontSize = 13.sp, color = Color.White.copy(alpha = .75f), fontWeight = FontWeight.Medium)
                 }

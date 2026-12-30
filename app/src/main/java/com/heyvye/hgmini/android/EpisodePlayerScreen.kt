@@ -444,6 +444,19 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         keepAliveInBackground = state.backgroundPlayback,
         seeking = seeking,
     )
+    // During a manual episode switch the playback snapshot is briefly 0x0 between pager settle and the new
+    // source binding. Keep the last valid dimensions for framing so the surface is not resized/rebuilt and
+    // the ambient backdrop stays attached across the switch.
+    var lastValidVideoWidth by remember(detail.id) { mutableIntStateOf(0) }
+    var lastValidVideoHeight by remember(detail.id) { mutableIntStateOf(0) }
+    val framingVideoWidth = if (playback.videoWidth > 0 && playback.videoHeight > 0) playback.videoWidth else lastValidVideoWidth
+    val framingVideoHeight = if (playback.videoWidth > 0 && playback.videoHeight > 0) playback.videoHeight else lastValidVideoHeight
+    SideEffect {
+        if (playback.videoWidth > 0 && playback.videoHeight > 0) {
+            lastValidVideoWidth = playback.videoWidth
+            lastValidVideoHeight = playback.videoHeight
+        }
+    }
     val toggleSpeedLock: () -> Boolean = {
         if (active && doubleSpeedHeld && !sheetOpen && activeVideo != null &&
             playback.player?.isPlaying == true && model.state.value.video?.requestId == activeVideo.requestId
@@ -639,6 +652,12 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) hold.value(true) }
     }
     val dragging = pager.isScrollInProgress && scrollSyncing == null
+    var pagerManuallyDragged by remember { mutableStateOf(false) }
+    LaunchedEffect(dragging) { if (dragging) pagerManuallyDragged = true }
+    LaunchedEffect(state.episodeTransitionToken) { pagerManuallyDragged = false }
+    LaunchedEffect(dragging, pager.settledPage, selected) {
+        if (!dragging && pager.settledPage == selected) pagerManuallyDragged = false
+    }
     LaunchedEffect(dragging, playback.player) {
         if (playback.player == null) return@LaunchedEffect
         if (dragging) hold.value(true)
@@ -652,21 +671,27 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
     var previousEpisodeId by remember { mutableStateOf(selectedEpisodeId) }
     val changedEpisode = remember(selectedEpisodeId, state.episodeTransitionToken) { previousEpisodeId != selectedEpisodeId }
     var hasPicture by remember { mutableStateOf(adoptedPicture) }
-    val frameReady = state.firstFrameRendered && state.video?.episodeId == selectedEpisodeId
+    val pagerOnSelected = pager.currentPage == selected && pager.settledPage == selected
+    val autoPageTransition = state.lastTransitionAutomatic && !pagerManuallyDragged
+    val onSelectedPage = !dragging && (autoPageTransition || pagerOnSelected)
+    val frameReady = onSelectedPage && state.firstFrameRendered && state.video?.episodeId == selectedEpisodeId
     val failed = state.playbackError != null
     SideEffect {
         previousEpisodeId = selectedEpisodeId
         if (failed) hasPicture = false else if (frameReady) hasPicture = true
     }
-    val waitingForEpisode = changedEpisode && !frameReady && !failed
+    val settlingOtherPage = !dragging && !pagerOnSelected && !autoPageTransition && !failed
+    val waitingForEpisode = ((changedEpisode && !frameReady) || settlingOtherPage) && !failed
     val switching = dragging || waitingForEpisode
-    val keepPicture = showingAdoptedPicture || (hasPicture && (changedEpisode || state.lastTransitionAutomatic))
-    val showBlackCover = failed || (!frameReady && !keepPicture)
+    val keepPicture = showingAdoptedPicture || (hasPicture && autoPageTransition)
+    val showBlackCover = failed || (!dragging && !frameReady && !keepPicture)
     val pictureCover = animateFloatAsState(
         targetValue = if (showBlackCover) 1f else 0f,
-        animationSpec = tween(if (showBlackCover || state.lastTransitionAutomatic) 0 else 240),
+        animationSpec = tween(if (showBlackCover || autoPageTransition) 0 else 240),
         label = "first_frame_fade",
     )
+    // Snap opaque on the same composition that hides an old episode frame; only fade out over time.
+    val coverAlpha = if (showBlackCover) 1f else pictureCover.value
     // Pin the picture to the visible page for the frame before scrollToPage catches up.
     val videoPage = if (dragging) selected else pager.currentPage
     val view = LocalView.current
@@ -880,14 +905,14 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                 val viewportWidth = constraints.maxWidth
                 val viewportHeight = constraints.maxHeight
                 val framing = remember(
-                    viewportWidth, viewportHeight, playback.videoWidth, playback.videoHeight,
+                    viewportWidth, viewportHeight, framingVideoWidth, framingVideoHeight,
                     state.forwardFrameMode, state.reverseFrameMode, inPip, resizingForComments,
                 ) {
                     resolvePlayerFraming(
                         viewportWidth = viewportWidth,
                         viewportHeight = viewportHeight,
-                        videoWidth = playback.videoWidth,
-                        videoHeight = playback.videoHeight,
+                        videoWidth = framingVideoWidth,
+                        videoHeight = framingVideoHeight,
                         forwardMode = state.forwardFrameMode,
                         reverseMode = state.reverseFrameMode,
                         forceComplete = inPip || resizingForComments,
@@ -914,7 +939,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                         },
                         ambientBackground = state.ambientBackground && !inPip && !resizingForComments,
                     )
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = pictureCover.value }.background(Color.Black))
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }.background(Color.Black))
                 }
             }
         }
@@ -996,18 +1021,18 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                             ), onSeekDrag = seekDrag)
                         // A drag starting on this button must still reach the parent episode pager.
                         if (!landscape && !chromeHidden && popup == null && state.firstFrameRendered && state.playbackError == null &&
-                            !pager.isScrollInProgress && isLandscapeVideo(playback.videoWidth, playback.videoHeight)
+                            !pager.isScrollInProgress && isLandscapeVideo(framingVideoWidth, framingVideoHeight)
                         ) BoxWithConstraints(Modifier.fillMaxSize()) {
                             val density = LocalDensity.current
                             val viewportWidth = with(density) { maxWidth.roundToPx() }
                             val viewportHeight = with(density) { maxHeight.roundToPx() }
-                            val framing = remember(viewportWidth, viewportHeight, playback.videoWidth, playback.videoHeight,
+                            val framing = remember(viewportWidth, viewportHeight, framingVideoWidth, framingVideoHeight,
                                 state.forwardFrameMode, state.reverseFrameMode) {
                                 resolvePlayerFraming(
                                     viewportWidth = viewportWidth,
                                     viewportHeight = viewportHeight,
-                                    videoWidth = playback.videoWidth,
-                                    videoHeight = playback.videoHeight,
+                                    videoWidth = framingVideoWidth,
+                                    videoHeight = framingVideoHeight,
                                     forwardMode = state.forwardFrameMode,
                                     reverseMode = state.reverseFrameMode,
                                 )
@@ -1025,7 +1050,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                         // While dragging, the incoming page has no decoder yet. Once settled, keep
                         // the previous frame and delay the spinner for fast switches.
                         !isVideoPage -> if (dragging) EpisodePlaceholder(detail.episodes[page].index)
-                        waitingForEpisode -> if (loadingAllowed) EpisodePlaceholder(detail.episodes[page].index)
+                        waitingForEpisode -> if (loadingAllowed || !autoPageTransition) EpisodePlaceholder(detail.episodes[page].index)
                         dragging || seeking -> Unit
                         // Only the picture while it can show; loading with no picture and errors still appear.
                         chromeHidden && !state.preparing && activeVideo != null && playback.player != null && state.playbackError == null -> Unit

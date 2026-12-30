@@ -385,6 +385,7 @@ private fun MyBentoSection(
 
 @Composable
 private fun ContinueWatchingCard(latest: LibraryEntry?, titleLines: Int, modifier: Modifier, onClick: () -> Unit) {
+    val palette = LocalHongguoPalette.current
     val shape = RoundedCornerShape(20.dp)
     val progress = latest?.completedCaption ?: when {
         latest == null -> "去首页找部好剧"
@@ -420,14 +421,14 @@ private fun ContinueWatchingCard(latest: LibraryEntry?, titleLines: Int, modifie
                 .padding(start = 11.dp, end = 11.dp, top = 32.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            PosterCaption("继续观看", 10.sp, 12.sp, Color(0xFFFFCEB6), FontWeight.SemiBold)
+            PosterCaption("继续观看", 10.sp, 12.sp, palette.highlightOnDark, FontWeight.SemiBold)
             PosterCaption(
                 latest?.card?.title ?: "还没有观看记录", 13.sp, 20.sp, Color.White, FontWeight.Bold,
                 maxLines = titleLines, modifier = Modifier.weight(1f, fill = false),
             )
             PosterCaption(progress, 10.sp, 12.sp, Color.White.copy(alpha = .9f))
             if (latest != null) WatchProgress(latest, Modifier.padding(top = 3.dp),
-                track = Color.White.copy(alpha = .32f), fill = Color(0xFFFF896D))
+                track = Color.White.copy(alpha = .32f), fill = palette.playerAccent)
         }
     }
 }
@@ -693,6 +694,10 @@ internal fun SystemSettingsScreen(
     val context = LocalContext.current
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { cacheBytes = CacheStorage.measure(context).totalBytes }
+    // Settings hub keeps its own fixed rainbow-ish icon palette instead of following the brand accent.
+    val palette = LocalHongguoPalette.current
+    val fixedRedBg = if (palette.isDark) Color(0xFF3A1C1A) else Color(0xFFFDE8E6)
+    val fixedRedTint = if (palette.isDark) Color(0xFFFF8A80) else Color(0xFFD42E24)
 
     val navClearance = LocalNavClearance.current
     Column(
@@ -716,11 +721,11 @@ internal fun SystemSettingsScreen(
             Column {
                 SettingsHubRow(
                     title = "外观设置",
-                    subtitle = "外观模式、底栏与电视模式",
+                    subtitle = "外观模式、主题色、底栏与倍速弹窗",
                     pill = state.themeMode.orDefaultFor(AppThemeStyle.CARDS).label,
                     icon = AppIcons.Palette,
-                    iconBg = SoftOrange,
-                    iconTint = AccentInk,
+                    iconBg = fixedRedBg,
+                    iconTint = fixedRedTint,
                     tag = "settings_theme",
                     onClick = onAppearance,
                 )
@@ -775,8 +780,8 @@ internal fun SystemSettingsScreen(
                     subtitle = "仅 Wi-Fi、并发数、默认画质与保存目录",
                     pill = null,
                     icon = AppIcons.Download,
-                    iconBg = SoftOrange,
-                    iconTint = AccentInk,
+                    iconBg = fixedRedBg,
+                    iconTint = fixedRedTint,
                     tag = "settings_downloads",
                     onClick = onDownloads,
                 )
@@ -909,6 +914,55 @@ internal fun ThemeStyleScreen(state: HongguoUiState, model: HongguoViewModel, on
                 .fillMaxWidth()
                 .border(1.dp, Line, cardShape),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("主题色", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Cream)
+                        .padding(4.dp)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ThemeAccent.entries.forEach { accent ->
+                        val selected = state.themeAccent == accent
+                        val swatch = if (accent == ThemeAccent.GREEN) Color(0xFF2DB35A) else Color(0xFFD42E24)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) CardSurface else Color.Transparent)
+                                .selectable(selected = selected, role = Role.RadioButton) { model.setThemeAccent(accent) }
+                                .testTag("theme_accent_${accent.key}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(swatch))
+                            Text(
+                                text = accent.label,
+                                color = if (selected) AccentInk else Muted,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Surface(
+            shape = cardShape,
+            color = CardSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, Line, cardShape),
+        ) {
             NavBarStyleSetting(state.navBarStyle, model::setNavBarStyle)
         }
         Surface(
@@ -957,11 +1011,12 @@ private fun SpeedStyleSetting(selected: PlaybackSpeedStyle, onSelect: (PlaybackS
 
 @Composable
 private fun SpeedStylePreview(style: PlaybackSpeedStyle) {
+    val previewAccent = PlayerOverlayAccent
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         val dark = PlayerOverlayColor
-        val accent = PlayerOverlayAccent
+        val accent = previewAccent
         val muted = Color.White.copy(alpha = .24f)
         fun bar(x: Float, y: Float, width: Float, height: Float, color: Color, radius: Float = 2f) {
             drawRoundRect(color, Offset(w * x, h * y), Size(w * width, h * height), CornerRadius(radius.dp.toPx()))

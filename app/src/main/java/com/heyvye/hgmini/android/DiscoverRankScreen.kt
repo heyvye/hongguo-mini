@@ -100,12 +100,8 @@ private fun DiscoverRankHeaderContent(state: HongguoUiState, model: HongguoViewM
         listOf(Color(0xFFFFF6E6), Color(0xFFFDE5C0))
     }
     val filterTint = if (palette.isDark) Color(0xFFF6B94E) else Color(0xFF9C5B12)
-    val calendarGradient = if (palette.isDark) {
-        listOf(Color(0xFF33211B), Color(0xFF45271E))
-    } else {
-        listOf(Color(0xFFFFF1E8), Color(0xFFFFE0CE))
-    }
-    val calendarTint = if (palette.isDark) Color(0xFFFF9B7A) else Color(0xFFA8381E)
+    val calendarGradient = listOf(palette.softAccent, palette.noticeBackground)
+    val calendarTint = palette.accentText
 
     val wide = isWideLayout()
     Column(Modifier.fillMaxWidth()) {

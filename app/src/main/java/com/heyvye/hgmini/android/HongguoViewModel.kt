@@ -213,6 +213,7 @@ data class HongguoUiState(
     val playerGestures: PlayerGestureSettings = PlayerGestureSettings(),
     val themeStyle: AppThemeStyle = AppThemeStyle.CARDS,
     val themeMode: ThemeMode? = null,
+    val themeAccent: ThemeAccent = ThemeAccent.GREEN,
     val navBarStyle: NavBarStyle = NavBarStyle.GLASS,
     val playbackSpeedStyle: PlaybackSpeedStyle = PlaybackSpeedStyle.GLASS,
     val libraryTabOrder: LibraryTabOrder = LibraryTabOrder.DEFAULT,
@@ -287,6 +288,7 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         themeStyle = AppThemeStyle.CARDS,
         themeMode = ThemeMode.stored(preferences.getString(ThemePreferences.MODE, null),
             preferences.getBoolean(ThemePreferences.DARK_FOLLOWS_SYSTEM, false)),
+        themeAccent = ThemeAccent.resolve(preferences.getString(ThemePreferences.ACCENT, null)),
         navBarStyle = NavBarStyle.resolve(preferences.getString(ThemePreferences.NAV_BAR_STYLE, null)),
         playbackSpeedStyle = PlaybackSpeedStyle.fromKey(preferences.getString(ThemePreferences.PLAYBACK_SPEED_STYLE, null)),
         libraryTabOrder = LibraryTabOrder.fromKey(preferences.getString(ThemePreferences.LIBRARY_TAB_ORDER, null)),
@@ -1636,6 +1638,10 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         preferences.edit { putString(ThemePreferences.MODE, mode.key) }
         mutableState.update { it.copy(themeMode = mode) }
     }
+    fun setThemeAccent(accent: ThemeAccent) {
+        preferences.edit { putString(ThemePreferences.ACCENT, accent.key) }
+        mutableState.update { it.copy(themeAccent = accent) }
+    }
     /** Answers the first-launch picker. A null [choice] keeps the current style ("暂不选择"). Shown only once. */
     fun completeThemeOnboarding(choice: AppThemeStyle?) {
         preferences.edit {
@@ -2003,6 +2009,19 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     fun openDrama(card: DramaCard) = openDramaInternal(card, null, returnsToDetail = true)
     /** Opens the drama and starts its last-watched (or first) episode as soon as the episode list arrives. */
     fun playDrama(card: DramaCard) = openDramaInternal(card, null, autoPlay = true, returnsToDetail = false)
+
+    /** Detail-page season switch loads the selected season's detail only; playback starts from an episode tap. */
+    internal fun openSeasonDetail(currentId: String, work: RelatedWork) {
+        val current = state.value
+        val detail = current.detail ?: return
+        if (current.offlinePlayback || casting || detail.id != currentId ||
+            detailHistoryOwner != accounts.state.value.profile?.id) return
+        val target = RelatedWorks.seasonChoices(detail.id, detail.title, current.seasons)
+            .firstOrNull { it.work?.series?.id == work.series.id }?.work ?: return
+        if (target.upcoming) return
+        seasonJob?.cancel()
+        openDramaInternal(target.toCard(), null, autoPlay = false, returnsToDetail = true)
+    }
 
     /** A panel can briefly outlive the episode during automatic transitions. */
     internal fun playSeason(currentId: String, work: RelatedWork) {

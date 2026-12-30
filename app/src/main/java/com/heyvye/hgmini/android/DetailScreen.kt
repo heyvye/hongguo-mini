@@ -1,6 +1,11 @@
 package com.heyvye.hgmini
 
 import android.os.Build
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -221,6 +226,7 @@ private fun CinemaDetailContent(
 ) {
     val card = state.selectedCard ?: return
     val detail = state.detail
+    val palette = LocalHongguoPalette.current
     val pageActive = LocalPageActive.current
     LaunchedEffect(card.id, detail?.id, pageActive) {
         if (pageActive && detail?.id == card.id) model.preloadReviewSummary(card.id)
@@ -298,7 +304,7 @@ private fun CinemaDetailContent(
             if (seasons.isNotEmpty()) {
                 item(key = "detail_seasons") {
                     Box(Modifier.padding(horizontal = 16.dp)) {
-                        SeasonRow(detail.id, seasons, accountModel, dark = false) { model.playSeason(detail.id, it) }
+                        SeasonRow(detail.id, seasons, accountModel, dark = false) { model.openSeasonDetail(detail.id, it) }
                     }
                 }
             }
@@ -367,7 +373,7 @@ private fun CinemaDetailContent(
                                 Box(
                                     Modifier
                                         .fillMaxSize()
-                                        .background(Brush.verticalGradient(listOf(Color(0xFF4A251D), Canvas))),
+                                        .background(Brush.verticalGradient(listOf(palette.accentSurfaceStart, Canvas))),
                                 )
                             }
                             Box(Modifier.fillMaxSize().background(detailBackdrop(Canvas, fadeStart)))
@@ -466,7 +472,7 @@ private fun CinemaDetailContent(
                                             Text("·", color = captionColor, fontSize = 12.sp)
                                             Text(
                                                 text = "看至第 $episodeLabel 集",
-                                                color = Color(0xFFFFBDA9),
+                                                color = palette.highlightOnDark,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -483,6 +489,8 @@ private fun CinemaDetailContent(
                                         onReviews = { reviewsOpen = true },
                                         modifier = Modifier.padding(top = 10.dp),
                                     )
+                                } else if (state.loadingDetail) {
+                                    DetailHeroStatsSkeleton(Modifier.padding(top = 10.dp))
                                 }
                             }
                         }
@@ -541,7 +549,24 @@ private fun CinemaDetailContent(
                     }
                 }
 
-                if (!wide) detailLoadState(state, model)
+                if (detail == null && state.loadingDetail) {
+                    if (card.summary.isNotBlank()) {
+                        item(key = "summary_preview") {
+                            DetailSummary(
+                                card.summary, summaryExpanded, { summaryExpanded = !summaryExpanded },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                    item(key = "detail_skeleton") {
+                        DetailInfoSkeleton(
+                            showEpisodes = !wide,
+                            includeSummaryLines = card.summary.isBlank(),
+                        )
+                    }
+                } else if (!wide) {
+                    detailLoadState(state, model)
+                }
 
                 if (detail != null) {
                     if (detail.summary.isNotBlank()) {
@@ -607,6 +632,9 @@ private fun CinemaDetailContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 detailLoadState(state, model)
+                if (detail == null && state.loadingDetail) {
+                    item(key = "detail_episodes_skeleton") { DetailEpisodesSkeleton() }
+                }
                 episodes()
             }
         }
@@ -680,26 +708,117 @@ private fun DetailShareButton(
 }
 
 private fun LazyListScope.detailLoadState(state: HongguoUiState, model: HongguoViewModel) {
-    if (state.loadingDetail) {
-        item(key = "loading") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 20.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AccentInk)
-                Text("正在获取完整选集…", Modifier.padding(start = 10.dp), color = Muted, fontSize = 14.sp)
-            }
-        }
-    }
-
     state.detailError?.let { error ->
         item(key = "error") {
             Box(Modifier.padding(horizontal = 16.dp)) { FailurePanel(error, model::retryDetails) }
         }
     }
+}
+
+@Composable
+private fun rememberSkeletonPulse(label: String): Float {
+    val transition = rememberInfiniteTransition(label = label)
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "${label}_alpha",
+    )
+    return pulse
+}
+
+@Composable
+private fun DetailHeroStatsSkeleton(modifier: Modifier = Modifier) {
+    val pulse = rememberSkeletonPulse("detail_hero_stats")
+    val block = Color.White.copy(alpha = 0.16f)
+    Column(
+        modifier.fillMaxWidth().graphicsLayer { alpha = pulse },
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            repeat(2) {
+                Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(block))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(12.dp)).background(block))
+    }
+}
+
+@Composable
+private fun EpisodeGridSkeleton(block: Color, rows: Int, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.width(52.dp).height(17.dp).clip(RoundedCornerShape(6.dp)).background(block))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.width(76.dp).height(26.dp).clip(CircleShape).background(block))
+        }
+        repeat(rows) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(6) {
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(block))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailInfoSkeleton(showEpisodes: Boolean, includeSummaryLines: Boolean, modifier: Modifier = Modifier) {
+    val pulse = rememberSkeletonPulse("detail_info")
+    val block = Muted.copy(alpha = 0.18f)
+    Column(
+        modifier.fillMaxWidth().graphicsLayer { alpha = pulse },
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (includeSummaryLines) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.width(52.dp).height(16.dp).clip(RoundedCornerShape(6.dp)).background(block))
+                Box(Modifier.fillMaxWidth().height(11.dp).clip(RoundedCornerShape(5.dp)).background(block))
+                Box(Modifier.fillMaxWidth(.86f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(block))
+                Box(Modifier.fillMaxWidth(.58f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(block))
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.width(64.dp).height(16.dp).clip(RoundedCornerShape(6.dp)).background(block))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(4) {
+                    Column(
+                        Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(52.dp).clip(CircleShape).background(block))
+                        Box(Modifier.width(42.dp).height(10.dp).clip(RoundedCornerShape(5.dp)).background(block))
+                        Box(Modifier.width(28.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(block))
+                    }
+                }
+            }
+        }
+        if (showEpisodes) {
+            EpisodeGridSkeleton(block, rows = 3, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+    }
+}
+
+@Composable
+private fun DetailEpisodesSkeleton() {
+    val pulse = rememberSkeletonPulse("detail_episodes")
+    val block = Muted.copy(alpha = 0.18f)
+    EpisodeGridSkeleton(
+        block = block,
+        rows = 4,
+        modifier = Modifier.padding(horizontal = 16.dp).graphicsLayer { alpha = pulse },
+    )
 }
 
 @Composable

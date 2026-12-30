@@ -671,6 +671,7 @@ private fun AccountSignedInHero(
     onAccountSettings: () -> Unit,
 ) {
     val profile = state.profile ?: return
+    val palette = LocalHongguoPalette.current
     val displayName = profile.nickname.ifBlank { "红果用户" }
     val stats = state.stats?.takeIf { it.follows != null || it.fans != null || it.likes != null }
 
@@ -725,7 +726,7 @@ private fun AccountSignedInHero(
                     modifier = Modifier
                         .size(62.dp)
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFFF06C49), Color(0xFFD94126))))
+                        .background(Brush.linearGradient(listOf(palette.playerAccent, palette.playerAccentDeep)))
                         .border(2.5.dp, Color.White.copy(alpha = 0.52f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -876,12 +877,13 @@ private fun AccountHistorySpotlightCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalHongguoPalette.current
     val shape = RoundedCornerShape(20.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF2B1814))
+            .background(palette.accentCardDark)
             .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
             .testTag("account_open_history")
             .clickable(role = Role.Button, onClick = onClick)
@@ -912,7 +914,7 @@ private fun AccountHistorySpotlightCard(
                 ) {
                     Text(
                         text = if (historyCount > 0) "观看历史 · 共 $historyCount 部" else "观看历史",
-                        color = Color(0xFFFFCEB6),
+                        color = palette.highlightOnDark,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -941,7 +943,7 @@ private fun AccountHistorySpotlightCard(
                         entry = latest,
                         modifier = Modifier.weight(1f),
                         track = Color.White.copy(alpha = 0.24f),
-                        fill = Color(0xFFFF896D),
+                        fill = palette.playerAccent,
                     )
                     if (pct != null) {
                         Text(
@@ -976,7 +978,7 @@ private fun AccountHistorySpotlightCard(
                     .background(Color.White.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(AppIcons.History, null, Modifier.size(20.dp), tint = Color(0xFFFFCEB6))
+                Icon(AppIcons.History, null, Modifier.size(20.dp), tint = palette.highlightOnDark)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("观看历史", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)

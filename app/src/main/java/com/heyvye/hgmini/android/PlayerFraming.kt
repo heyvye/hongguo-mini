@@ -55,6 +55,43 @@ internal fun resolvePlayerFraming(
     return fitFraming(width, height, videoWidth, videoHeight, forward)
 }
 
+/**
+ * Binge feed framing: forward videos always fill the viewport regardless of the player's forward mode;
+ * reverse videos follow the player's reverse mode (complete or optimized crop) and letterbox bands.
+ */
+internal fun resolveFeedFraming(
+    viewportWidth: Int,
+    viewportHeight: Int,
+    videoWidth: Int,
+    videoHeight: Int,
+    reverseMode: VideoFrameMode,
+    forceComplete: Boolean = false,
+): PlayerFraming {
+    val width = viewportWidth.coerceAtLeast(0)
+    val height = viewportHeight.coerceAtLeast(0)
+    val full = IntRect(0, 0, width, height)
+    if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+        return PlayerFraming(width, height, width, height, 0, 0, PlayerAspectMode.FIT,
+            full, forward = true, letterboxed = false, customLayout = false)
+    }
+    val videoLandscape = videoWidth > videoHeight
+    val viewportLandscape = width > height
+    val forward = videoWidth == videoHeight || viewportLandscape == videoLandscape
+    if (forward && !forceComplete) {
+        return PlayerFraming(width, height, width, height, 0, 0, PlayerAspectMode.ZOOM,
+            full, forward = true, letterboxed = false, customLayout = false)
+    }
+    return resolvePlayerFraming(
+        viewportWidth = width,
+        viewportHeight = height,
+        videoWidth = videoWidth,
+        videoHeight = videoHeight,
+        forwardMode = VideoFrameMode.COMPLETE,
+        reverseMode = reverseMode,
+        forceComplete = forceComplete,
+    )
+}
+
 private fun fitFraming(width: Int, height: Int, videoWidth: Int, videoHeight: Int, forward: Boolean): PlayerFraming {
     val videoRatio = videoWidth.toDouble() / videoHeight
     val viewportRatio = width.toDouble() / height

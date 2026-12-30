@@ -180,10 +180,11 @@ internal fun CastRemote(
     onDisconnect: () -> Unit,
 ) {
     val episode = detail.episodes.getOrNull(selected)
+    val palette = LocalHongguoPalette.current
     var choosing by rememberSaveable(detail.id, state.device?.id) { mutableStateOf(false) }
     BackHandler { if (choosing) choosing = false else onDisconnect() }
     Surface(Modifier.fillMaxSize().testTag("cast_remote"), color = Color(0xFF121011), contentColor = Color.White) {
-        Column(Modifier.background(Brush.verticalGradient(listOf(Color(0xFF37251F), Color.Transparent)))
+        Column(Modifier.background(Brush.verticalGradient(listOf(palette.accentSurfaceMid, Color.Transparent)))
             .windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 18.dp)) {
             // Keep the exit action outside the scroll area, even on short screens and during connection.
             Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -250,10 +251,11 @@ internal fun CastRemote(
 
 @Composable
 private fun CastTitle(state: CastUiState, detail: DramaDetail, episode: Episode?, height: Dp, modifier: Modifier) {
+    val palette = LocalHongguoPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val shape = RoundedCornerShape(14.dp)
         Box(Modifier.size(height * DramaPosterRatio, height).shadow(14.dp, shape).clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF89452F), Color(0xFF44251F), Color(0xFF281E20)))),
+            .background(Brush.linearGradient(listOf(palette.accentSurfaceStart, palette.accentSurfaceMid, palette.accentSurfaceEnd))),
             contentAlignment = Alignment.Center) {
             // Offline playback can have no cached artwork. Keep the same dark surface during image loading.
             Box(Modifier.size(height * .42f).background(Color.White.copy(alpha = .06f), CircleShape),

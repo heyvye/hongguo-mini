@@ -493,7 +493,7 @@ internal fun EditorialPosterTile(
 internal val HongguoPalette.heroInk get() = if (isDark) ink else Color.White
 internal val HongguoPalette.heroControl get() = Color.White.copy(alpha = if (isDark) 0.08f else 0.16f)
 internal val HongguoPalette.heroSelection get() = if (isDark) accentText.copy(alpha = 0.16f) else Color.White
-internal val HongguoPalette.heroSelectionInk get() = if (isDark) accentText else Color(0xFFA8321B)
+internal val HongguoPalette.heroSelectionInk get() = accentText
 internal val HongguoPalette.heroSelectionBorder get() = if (isDark) accentText.copy(alpha = 0.42f) else null
 
 internal fun Modifier.editorialHeroBackground(palette: HongguoPalette, compact: Boolean = false) = drawWithCache {

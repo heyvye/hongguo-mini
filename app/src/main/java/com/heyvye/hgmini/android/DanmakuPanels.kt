@@ -44,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -363,7 +364,8 @@ private fun DanmakuStyleTab(
 }
 
 private val CoverageVisualFractions = floatArrayOf(0.22f, 0.34f, 0.46f, 0.60f, 1.0f)
-private val DanmakuAccentGlow = Color(0xFFFF8659)
+private val DanmakuAccentGlow: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.playerAccentGlow
 
 @Composable
 private fun DanmakuCoveragePicker(
@@ -375,6 +377,7 @@ private fun DanmakuCoveragePicker(
     val safeSelected = selected.coerceIn(0, labels.lastIndex)
     val valueText = if (labels[safeSelected] == "全屏") "全屏" else "${labels[safeSelected]} 屏"
     val accent = PlayerOverlayAccent
+    val accentGlow = DanmakuAccentGlow
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(
@@ -427,7 +430,7 @@ private fun DanmakuCoveragePicker(
                         val bandHeight = (size.height * fillFraction).coerceAtLeast(3.5.dp.toPx())
                         drawRoundRect(
                             brush = if (active) {
-                                Brush.horizontalGradient(listOf(accent, DanmakuAccentGlow))
+                                Brush.horizontalGradient(listOf(accent, accentGlow))
                             } else {
                                 SolidColor(Color.White.copy(alpha = .28f))
                             },
@@ -507,6 +510,7 @@ private fun DanmakuSliderRow(
     var lastEmitted by remember(label) { mutableIntStateOf(safeSelected) }
     val latestOnSelect by rememberUpdatedState(onSelect)
     val accent = PlayerOverlayAccent
+    val accentGlow = DanmakuAccentGlow
 
     val targetFraction = if (dragging) dragFraction else safeSelected.toFloat() / lastIndex
     val animatedFraction by animateFloatAsState(
@@ -582,7 +586,7 @@ private fun DanmakuSliderRow(
                     if (activeW > 0.5f) {
                         drawRoundRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(accent, DanmakuAccentGlow),
+                                colors = listOf(accent, accentGlow),
                                 startX = startX,
                                 endX = endX,
                             ),
@@ -679,7 +683,7 @@ private fun DanmakuInlineSegment(
                 val active = index == safeSelected
                 val textColor by animatedTabColor(
                     selected = active,
-                    on = Color(0xFF241913),
+                    on = OnPlayerAccent,
                     off = Color.White.copy(alpha = .70f),
                 )
                 val effectShadow = when {
@@ -786,7 +790,7 @@ private fun DanmakuBlocklistTab(
             ) {
                 Text(
                     "添加",
-                    color = if (canAdd) Color(0xFF241913) else Color.White.copy(alpha = .38f),
+                    color = if (canAdd) OnPlayerAccent else Color.White.copy(alpha = .38f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )

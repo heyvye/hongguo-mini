@@ -160,6 +160,7 @@ internal fun ThinPortraitSeekBar(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val dragging by interactions.collectIsDraggedAsState()
+    val dragAccent = CoralGlow
     Slider(
         value = value.coerceIn(0f, 1f),
         onValueChange = onValueChange,
@@ -179,7 +180,7 @@ internal fun ThinPortraitSeekBar(
                     cornerRadius = corners,
                 )
                 drawRoundRect(
-                    if (dragging) CoralGlow else Color.White.copy(alpha = if (enabled) .94f else .35f),
+                    if (dragging) dragAccent else Color.White.copy(alpha = if (enabled) .94f else .35f),
                     size = Size(size.width * slider.value.coerceIn(0f, 1f), size.height),
                     cornerRadius = corners,
                 )

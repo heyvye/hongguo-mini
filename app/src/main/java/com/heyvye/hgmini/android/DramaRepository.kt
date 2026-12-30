@@ -562,7 +562,8 @@ class DramaRepository {
     }
 
     suspend fun details(card: DramaCard): DramaDetail = runInterruptible(Dispatchers.IO) {
-        val data = CoreClient.callBlocking("detail", JSONObject().put("id", card.id).put("lite", false))
+        // The app reads favorite/history/reservations from its own account layer; lite avoids those extra cloud calls.
+        val data = CoreClient.callBlocking("detail", JSONObject().put("id", card.id).put("lite", true))
         parseDetail(card, data)
     }
 

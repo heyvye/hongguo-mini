@@ -13,6 +13,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -161,7 +162,7 @@ class MainActivity : ComponentActivity() {
                 state.selectedCard == null && !state.playerOpen
             BingeLandscapeStatusBar(hide = bingeLandscapeFeed, playerOpen = state.playerOpen)
             // The player owns the system bars while open; the theme re-applies them when it closes.
-            HongguoTheme(layout, dark = dark, windowDark = dark || feedDark, statusBarOverPicture = statusBarOverPicture, applyToWindow = !state.playerOpen) {
+            HongguoTheme(layout, dark = dark, accent = state.themeAccent, windowDark = dark || feedDark, statusBarOverPicture = statusBarOverPicture, applyToWindow = !state.playerOpen) {
                 CompositionLocalProvider(
                     LocalDetailPictureUnderBar provides { detailPictureUnderBar = it },
                     LocalAccountHeroUnderBar provides { accountHeroUnderBar = it },
@@ -254,7 +255,7 @@ class MainActivity : ComponentActivity() {
                         if (sharedPlayerShown) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
                     )) {
                     if (wide && showNav && !floatingNav) {
-                        HongguoTheme(layout, dark = dark || feedDark, applyToWindow = false) {
+                        HongguoTheme(layout, dark = dark || feedDark, accent = state.themeAccent, applyToWindow = false) {
                             AppNavigationRail(state.tab, selectNavTab, layout)
                         }
                     }
@@ -262,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     Scaffold(containerColor = screenCanvas, contentColor = Ink,
                         snackbarHost = { SnackbarHost(snackbar, Modifier.testTag("app_snackbar")
                             .padding(start = railClearance, bottom = if (glassBottom) 76.dp else 0.dp)) }, bottomBar = {
-                        if (showNav && !floatingNav && !wide) HongguoTheme(layout, dark = dark || feedDark, applyToWindow = false) {
+                        if (showNav && !floatingNav && !wide) HongguoTheme(layout, dark = dark || feedDark, accent = state.themeAccent, applyToWindow = false) {
                             AppNavigation(state.tab, selectNavTab, style = layout)
                         }
                     }) { insets ->
@@ -331,7 +332,7 @@ class MainActivity : ComponentActivity() {
                                     if (!wide) BrandHeader()
                                     HomeScreen(state, model)
                                 }
-                                AppTab.BINGE -> HongguoTheme(AppThemeStyle.IMMERSIVE, dark = true, applyToWindow = false) {
+                                AppTab.BINGE -> HongguoTheme(AppThemeStyle.IMMERSIVE, dark = true, accent = state.themeAccent, applyToWindow = false) {
                                     ImmersiveHome(state, model, accountModel,
                                         onVideoSurfaceVisible = if (floatingNav) reportPreviewSurface else null,
                                         onCommentsVisibilityChanged = { immersiveCommentsOpen = it },
@@ -416,7 +417,7 @@ class MainActivity : ComponentActivity() {
                         }
                         }
                         }
-                        if (floatingNav) HongguoTheme(layout, dark = dark || feedDark, applyToWindow = false) {
+                        if (floatingNav) HongguoTheme(layout, dark = dark || feedDark, accent = state.themeAccent, applyToWindow = false) {
                             if (glassRail) {
                                 // The 刷剧 feed hides the status bar; keep its glass rail's top edge aligned with
                                 // other pages by restoring the hidden status-bar inset here only.
@@ -561,14 +562,15 @@ private fun ComponentActivity.storedThemePalette(): HongguoPalette {
     val style = AppThemeStyle.CARDS
     val mode = ThemeMode.stored(preferences.getString(ThemePreferences.MODE, null),
         preferences.getBoolean(ThemePreferences.DARK_FOLLOWS_SYSTEM, false))
-    return style.palette(resolveDark(mode, style, systemDark))
+    val accent = ThemeAccent.resolve(preferences.getString(ThemePreferences.ACCENT, null))
+    return style.palette(resolveDark(mode, style, systemDark), accent)
 }
 
 @Composable
 internal fun BrandHeader(horizontalPadding: Dp = 20.dp) {
     Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Minimal red-fruit brand mark, shared with the launcher icon (res/drawable/ic_logo.xml, vector).
+        // Brand mark: red fruit with a green leaf, matching the launcher icon.
         Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(34.dp))
         Text("红果剧场", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
     }

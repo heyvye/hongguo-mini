@@ -47,6 +47,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,10 +71,14 @@ import androidx.compose.ui.unit.sp
 
 internal val PlayerPanelColor = Color(0xFF211E1B)
 internal val PlayerOverlayColor = Color(0xDB131317)
-internal val PlayerOverlayAccent = Color(0xFFFF976B)
+internal val PlayerOverlayAccent: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.playerAccent
+internal val OnPlayerAccent: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.playerAccentInk
 internal val PlayerOverlayRadius = 21.dp
 private val PlayerOverlayShape = RoundedCornerShape(PlayerOverlayRadius)
 
+@Composable
 internal fun Modifier.playerControlBackground(active: Boolean): Modifier =
     clip(RoundedCornerShape(12.dp)).background(if (active) PlayerOverlayAccent.copy(alpha = .14f) else Color.Transparent)
 

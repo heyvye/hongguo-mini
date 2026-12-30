@@ -25,6 +25,7 @@ internal fun DanmakuGlyph(
     modifier: Modifier = Modifier,
     settings: Boolean = false,
 ) {
+    val checkInk = LocalHongguoPalette.current.playerAccentInk
     Canvas(modifier) {
         scale(size.minDimension / 28f, pivot = Offset.Zero) {
             val frame = Path().apply {
@@ -65,7 +66,7 @@ internal fun DanmakuGlyph(
                         lineTo(20.1f, 22.1f)
                         lineTo(24f, 18f)
                     }
-                    drawPath(check, Color(0xFF241913),
+                    drawPath(check, checkInk,
                         style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
                 else -> {

@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,7 +111,8 @@ internal val EpisodeCommentsFooterColor = Color(0xFF181719)
 private val DrawerTopColor = Color(0xFF211D20)
 private val DrawerInk = Color(0xFFF7F0ED)
 private val DrawerMuted = Color(0xFFB9ADB0)
-private val DrawerAccent = Color(0xFFF3AD97)
+private val DrawerAccent: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.drawerAccent
 private val DrawerControl = Color.White.copy(alpha = .075f)
 private val DrawerDivider = Color.White.copy(alpha = .09f)
 

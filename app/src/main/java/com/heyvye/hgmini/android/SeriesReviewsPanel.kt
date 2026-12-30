@@ -378,15 +378,15 @@ private fun ReviewsFooter(loading: Boolean, failed: Boolean, hasMore: Boolean, o
     }
 }
 
-/** Solid score badge colors; the top tier follows the current theme accent. */
+/** Solid score badge colors: deep/light green follow lvguo-core; these stay fixed across theme accents. */
 private data class ScoreBadge(val background: Color, val text: Color)
 
 @Composable
 private fun scoreBadge(score: Double): ScoreBadge = when (SeriesReviewFormat.scoreTier(score)) {
     ReviewScoreTier.GRAY -> ScoreBadge(Color(0xFFB0B5BC), Color.Black)
-    ReviewScoreTier.YELLOW -> ScoreBadge(Color(0xFFFFC01F), Color(0xFF221A14))
-    ReviewScoreTier.ORANGE -> ScoreBadge(Color(0xFFF5821F), Color(0xFF221A14))
-    ReviewScoreTier.RED -> ScoreBadge(Orange, OnOrange)
+    ReviewScoreTier.YELLOW -> ScoreBadge(Color(0xFFFFC01F), Color.Black)
+    ReviewScoreTier.ORANGE -> ScoreBadge(Color(0xFF6CCB86), Color.Black)
+    ReviewScoreTier.RED -> ScoreBadge(Color(0xFF1C9A47), Color.White)
 }
 
 @Composable

@@ -62,6 +62,15 @@ enum class ThemeMode(val key: String, val label: String) {
     }
 }
 
+/** Brand accent color; green is the default and follows lvguo-core's palette. */
+enum class ThemeAccent(val key: String, val label: String) {
+    GREEN("green", "绿色"), RED("red", "红色");
+
+    companion object {
+        fun resolve(savedKey: String?): ThemeAccent = entries.firstOrNull { it.key == savedKey } ?: GREEN
+    }
+}
+
 /** The mode in effect: without an explicit choice, follow the system light/dark setting. */
 internal fun ThemeMode?.orDefaultFor(style: AppThemeStyle): ThemeMode = this ?: ThemeMode.SYSTEM
 
@@ -79,6 +88,8 @@ internal object ThemePreferences {
     const val DARK_FOLLOWS_SYSTEM = "theme_dark_follows_system"
     /** 跟随系统, 浅色 or 深色; absent until the user picks one, so each layout keeps its natural look. */
     const val MODE = "theme_mode"
+    /** Brand accent color: green by default, red preserves the original warm look. */
+    const val ACCENT = "theme_color"
     /** Set once the user has answered the first-launch theme picker (0.7.3+). */
     const val ONBOARDING_DONE = "theme_onboarding_done"
     /** Which picker the user answered. 0.7.4 gave each theme its own layout, so 0.7.3 answers are asked again once. */
@@ -185,6 +196,20 @@ internal data class HongguoPalette(
     val statusWarnSoft: Color,
     val statusBlue: Color,
     val statusBlueSoft: Color,
+    // Dark-surface / player accent tokens. Defaults preserve the original red look.
+    val playerAccent: Color = Color(0xFFFF976B),
+    val playerAccentDeep: Color = Color(0xFFD4522F),
+    val playerAccentInk: Color = Color(0xFF241913),
+    val playerAccentGlow: Color = Color(0xFFFF8659),
+    val playerCoral: Color = Color(0xFFFF805F),
+    val sheetAccent: Color = Color(0xFFF08058),
+    val sheetAccentDeep: Color = Color(0xFFD4522F),
+    val drawerAccent: Color = Color(0xFFF3AD97),
+    val highlightOnDark: Color = Color(0xFFFFCEB6),
+    val accentCardDark: Color = Color(0xFF2B1814),
+    val accentSurfaceStart: Color = Color(0xFF89452F),
+    val accentSurfaceMid: Color = Color(0xFF44251F),
+    val accentSurfaceEnd: Color = Color(0xFF281E20),
 )
 
 internal val WarmPalette = HongguoPalette(
@@ -283,11 +308,45 @@ internal val CardsPalette = HongguoPalette(
     statusBlue = Color(0xFF2F6FD6), statusBlueSoft = Color(0xFFEAF1FD),
 )
 
-internal fun AppThemeStyle.palette(dark: Boolean = this == AppThemeStyle.IMMERSIVE): HongguoPalette = when (this) {
-    AppThemeStyle.WARM -> if (dark) WarmDarkPalette else WarmPalette
-    AppThemeStyle.IMMERSIVE -> if (dark) ImmersivePalette else ImmersiveLightPalette
-    AppThemeStyle.CARDS -> if (dark) CardsDarkPalette else CardsPalette
+internal fun AppThemeStyle.palette(
+    dark: Boolean = this == AppThemeStyle.IMMERSIVE,
+    accent: ThemeAccent = ThemeAccent.GREEN,
+): HongguoPalette {
+    val base = when (this) {
+        AppThemeStyle.WARM -> if (dark) WarmDarkPalette else WarmPalette
+        AppThemeStyle.IMMERSIVE -> if (dark) ImmersivePalette else ImmersiveLightPalette
+        AppThemeStyle.CARDS -> if (dark) CardsDarkPalette else CardsPalette
+    }
+    return if (accent == ThemeAccent.RED) base else base.withGreenAccent(dark)
 }
+
+/** Green tokens follow lvguo-core: #2DB35A light / #C6ED92 dark primary, with matching dark-surface accents. */
+private fun HongguoPalette.withGreenAccent(dark: Boolean): HongguoPalette = copy(
+    accent = if (dark) Color(0xFFC6ED92) else Color(0xFF2DB35A),
+    onAccent = if (dark) Color(0xFF14200B) else Color.White,
+    accentText = if (dark) Color(0xFFC6ED92) else Color(0xFF1C9A47),
+    accentBorder = if (dark) Color(0xFF4D6B3A) else Color(0xFFA6DFB8),
+    softAccent = if (dark) Color(0xFF1E2C16) else Color(0xFFE1F4E8),
+    noticeBackground = if (dark) Color(0xFF1F2D18) else Color(0xFFE6F5EB),
+    noticeText = if (dark) Color(0xFFC6ED92) else Color(0xFF1C7A3D),
+    accountCardGlow = if (dark) Color(0x24C6ED92) else Color(0x142DB35A),
+    accountHeroStart = if (dark) Color(0xFF294A1E) else Color(0xFF1F8F47),
+    accountHeroEnd = if (dark) Color(0xFF121C0F) else Color(0xFF155B30),
+    accountHeroGlow = if (dark) Color(0x3DC6ED92) else Color(0x42C6ED92),
+    playerAccent = Color(0xFFC6ED92),
+    playerAccentDeep = Color(0xFF9CBF6D),
+    playerAccentInk = Color(0xFF14200B),
+    playerAccentGlow = Color(0xFFC6ED92),
+    playerCoral = Color(0xFFC6ED92),
+    sheetAccent = Color(0xFFC6ED92),
+    sheetAccentDeep = Color(0xFF9CBF6D),
+    drawerAccent = Color(0xFFC6ED92),
+    highlightOnDark = Color(0xFFC6ED92),
+    accentCardDark = Color(0xFF172519),
+    accentSurfaceStart = Color(0xFF2A4A2A),
+    accentSurfaceMid = Color(0xFF1E3220),
+    accentSurfaceEnd = Color(0xFF171F1A),
+)
 
 internal val LocalHongguoPalette = staticCompositionLocalOf { WarmPalette }
 
@@ -347,10 +406,11 @@ internal fun ComponentActivity.applyThemeWindow(palette: HongguoPalette, statusB
  */
 @Composable
 internal fun HongguoTheme(style: AppThemeStyle = AppThemeStyle.WARM, dark: Boolean = style == AppThemeStyle.IMMERSIVE,
+                          accent: ThemeAccent = ThemeAccent.GREEN,
                           windowDark: Boolean = dark, statusBarOverPicture: Boolean = false, applyToWindow: Boolean = true,
                           content: @Composable () -> Unit) {
-    val palette = style.palette(dark)
-    val windowPalette = style.palette(windowDark)
+    val palette = style.palette(dark, accent)
+    val windowPalette = style.palette(windowDark, accent)
     val view = LocalView.current
     if (applyToWindow && !view.isInEditMode) {
         LaunchedEffect(windowPalette, statusBarOverPicture) { (view.context as? ComponentActivity)?.applyThemeWindow(windowPalette, statusBarOverPicture) }

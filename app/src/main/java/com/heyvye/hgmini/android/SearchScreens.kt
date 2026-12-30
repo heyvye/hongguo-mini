@@ -467,6 +467,7 @@ private fun LazyListScope.searchResultItems(
 private fun SearchTrendingSection(trending: List<DramaCard>, onOpen: (DramaCard) -> Unit) {
     val topRail = trending.take(5)
     val moreTitles = trending.drop(5)
+    val topRankColor = LocalHongguoPalette.current.accentText
     Column(
         modifier = Modifier.fillMaxWidth().testTag("search_trending"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -485,7 +486,7 @@ private fun SearchTrendingSection(trending: List<DramaCard>, onOpen: (DramaCard)
                 items(topRail.indices.toList(), key = { idx -> topRail[idx].id }) { idx ->
                     val card = topRail[idx]
                     val numColor = when (idx) {
-                        0 -> Color(0xFFFF8B74)
+                        0 -> topRankColor
                         1 -> Color(0xFFFBBF24)
                         2 -> Color(0xFFE2E8F0)
                         else -> Color.White.copy(alpha = 0.9f)

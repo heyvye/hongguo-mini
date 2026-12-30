@@ -1,6 +1,7 @@
 package com.heyvye.hgmini
 
 import android.util.Log
+import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -73,6 +74,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -111,9 +113,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.ui.PlayerView
 import com.heyvye.hgmini.account.AccountSessionStatus
 import com.heyvye.hgmini.account.AccountViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /* ---------------------------------------------------------------------------------------------
@@ -122,8 +126,10 @@ import kotlin.math.roundToInt
  * ------------------------------------------------------------------------------------------- */
 
 private val Gold = Color(0xFFFFC56B)
-internal val CoralGlow = Color(0xFFFF805F)
-private val WarmPeach = Color(0xFFFFD0B8)
+internal val CoralGlow: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.playerCoral
+private val WarmPeach: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.highlightOnDark
 private val FeedTextShadow = Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 2f), blurRadius = 8f)
 
 /** Pager position and open comments describe the feed owned by this ViewModel. */
@@ -268,13 +274,27 @@ internal fun ImmersiveHome(
                 val commentsCard = settledCard?.takeIf { commentsVisible && it.id == commentsCardId }
                 // Measure the stationary pager once per layout. The scrolling page never owns the surface offset.
                 var pagerBounds by remember { mutableStateOf(Rect.Zero) }
-                val aspectMode = if (wide || commentsVisible) PlayerAspectMode.FIT else feedAspectMode(
-                    preview.videoSize.displayWidth, preview.videoSize.height,
-                    pagerBounds.width.roundToInt(), pagerBounds.height.roundToInt(),
-                )
-                if (LocalImmersiveSurfaceHosted.current && preview.player != null && commentsCard == null && !pagerBounds.isEmpty) {
-                    DisposableEffect(preview.player, pager, settledPage, pagerBounds, aspectMode) {
-                        val unfollow = model.immersivePlayback.followFeedPage(preview.player, pagerBounds, aspectMode) {
+                val previewVideoWidth = preview.videoSize.displayWidth
+                val previewVideoHeight = preview.videoSize.height
+                val framingReady = !pagerBounds.isEmpty && previewVideoWidth > 0 && previewVideoHeight > 0
+                val framing = remember(
+                    pagerBounds.width, pagerBounds.height,
+                    previewVideoWidth, previewVideoHeight,
+                    state.reverseFrameMode, commentsVisible,
+                ) {
+                    resolveFeedFraming(
+                        viewportWidth = pagerBounds.width.roundToInt(),
+                        viewportHeight = pagerBounds.height.roundToInt(),
+                        videoWidth = previewVideoWidth,
+                        videoHeight = previewVideoHeight,
+                        reverseMode = state.reverseFrameMode,
+                        forceComplete = commentsVisible,
+                    )
+                }
+                if (LocalImmersiveSurfaceHosted.current && preview.player != null && commentsCard == null &&
+                    !pagerBounds.isEmpty && framingReady) {
+                    DisposableEffect(preview.player, pager, settledPage, pagerBounds, framing) {
+                        val unfollow = model.immersivePlayback.followFeedPage(preview.player, pagerBounds, framing) {
                             // Keep the playing page as the anchor even after dragging past halfway.
                             val distance = settledPage - pager.currentPage - pager.currentPageOffsetFraction
                             (distance * pager.layoutInfo.pageSize).roundToInt()
@@ -313,7 +333,10 @@ internal fun ImmersiveHome(
                         ImmersiveFeedPage(card, page, state.chaseFavorites.any { it.entry.card.id == card.id }, watched, model,
                             preview.takeIf { it.cardId == card.id }, drawerOpen,
                             frame = frames?.find(card, watched, playingEpisodeId.takeIf { preview.cardId == card.id }),
-                            aspectMode = aspectMode,
+                            framing = framing,
+                            framingReady = framingReady,
+                            pagerBounds = pagerBounds,
+                            ambientBackground = state.ambientBackground,
                             visible = visible && previewEnabled,
                             openingPlayer = state.selectedCard?.id == card.id && !state.playerReturnsToDetail,
                             modifier = if (drawerOpen) commentsLayout.video else Modifier.fillMaxSize(),
@@ -515,13 +538,37 @@ private fun ImmersiveEpisodeComments(
 @Composable
 private fun ImmersiveFeedPage(card: DramaCard, page: Int, favorite: Boolean, watched: LibraryEntry?,
                               model: HongguoViewModel, preview: FeedPreviewUi?,
-                              commentsVisible: Boolean, frame: RecentFeedFrames.Frame?, aspectMode: PlayerAspectMode, visible: Boolean,
+                              commentsVisible: Boolean, frame: RecentFeedFrames.Frame?, framing: PlayerFraming,
+                              framingReady: Boolean, pagerBounds: Rect,
+                              ambientBackground: Boolean, visible: Boolean,
                               openingPlayer: Boolean, modifier: Modifier,
                               onDismissComments: () -> Unit, onOpenComments: () -> Unit) {
     val playing = preview?.player
     val surfaceHosted = LocalImmersiveSurfaceHosted.current
     val sharedSurface = surfaceHosted && model.immersivePlayback.hasSurfaceFor(card.id)
     val sharedPicture = sharedSurface && model.immersivePlayback.surfaceHasFrame
+    var localView by remember { mutableStateOf<PlayerView?>(null) }
+    var ambientReady by remember(playing, preview?.episode?.id, commentsVisible) { mutableStateOf(false) }
+    val sharedSynced = sharedSurface && playing != null &&
+        model.immersivePlayback.surfacePlayer === playing &&
+        model.immersivePlayback.surfaceViewport == pagerBounds &&
+        model.immersivePlayback.surfaceFraming == framing
+    val ambientActive = ambientBackground && !commentsVisible && playing != null && preview != null &&
+        preview.rendered && !preview.failed && framingReady && framing.ambientEligible &&
+        (!sharedSurface || sharedPicture)
+    LaunchedEffect(playing, preview?.episode?.id, ambientActive) {
+        if (ambientActive && !ambientReady) {
+            delay(700)
+            ambientReady = true
+        }
+    }
+    val videoReady = preview != null && playing != null && preview.rendered && !preview.failed &&
+        framingReady && (!surfaceHosted || (sharedSurface && sharedPicture && sharedSynced))
+    val videoRevealed = if (commentsVisible) {
+        if (surfaceHosted) sharedPicture else preview?.rendered == true
+    } else {
+        videoReady && (!ambientActive || ambientReady)
+    }
     val viewport = if (sharedSurface && playing != null && commentsVisible) {
         Modifier.onGloballyPositioned {
             model.immersivePlayback.updateSurfaceViewport(playing, Rect(it.positionInRoot(), it.size.toSize()))
@@ -530,7 +577,7 @@ private fun ImmersiveFeedPage(card: DramaCard, page: Int, favorite: Boolean, wat
     val wide = isWideLayout()
     val chromeAlpha by animateFloatAsState(if (preview?.holding == true) 0.14f else 1f, tween(200), label = "immersive_chrome_alpha")
     BoxWithConstraints(modifier.then(viewport).clipToBounds()
-        .background(if (sharedPicture) Color.Transparent else Color.Black).testTag("immersive_page_$page")) {
+        .background(if (videoRevealed || commentsVisible) Color.Transparent else Color.Black).testTag("immersive_page_$page")) {
         val roomy = maxHeight >= 520.dp
         val density = LocalDensity.current
         var actionRailWidth by remember { mutableStateOf(48.dp) }
@@ -538,30 +585,70 @@ private fun ImmersiveFeedPage(card: DramaCard, page: Int, favorite: Boolean, wat
         val widePlayWidth = (maxWidth / 2 - actionRailWidth - 22.dp).coerceAtLeast(132.dp)
         val topScrim = if (wide) minOf(108.dp, maxHeight * .28f) else 108.dp
         val bottomScrim = if (wide) minOf(220.dp, maxHeight * .46f) else if (roomy) 236.dp else 196.dp
-        // A prepared player may still have no visible frame. Reveal the shared surface only for this card.
-        val showPoster = if (surfaceHosted) !sharedPicture
-            else preview?.rendered != true && preview?.waitingForReturnedFrame != true
-        if (!openingPlayer && showPoster) {
-            if (frame != null && preview?.failed != true) {
-                ReturnFeedFrame(frame, !wide && !commentsVisible,
-                    Modifier.fillMaxSize().testTag("immersive_return_frame_$page"))
-                if (BuildConfig.DEBUG && visible) LaunchedEffect(card.id, frame.episodeId) {
-                    Log.d("FeedPreload", "return_frame card=${card.id} episode=${frame.episodeId} page=$page")
+        if (!surfaceHosted && playing != null) {
+            FramedVideoSurface(framing, Modifier.fillMaxSize().alpha(if (preview?.rendered == true) 1f else 0f)) {
+                VideoSurface(
+                    VideoPlaybackUi(player = playing, isPlaying = preview?.paused != true),
+                    Modifier.fillMaxSize(),
+                    aspectMode = framing.resizeMode,
+                    onView = { localView = it },
+                )
+            }
+        }
+        if (ambientActive && playing != null && preview != null) {
+            val ambientView = if (sharedSurface) model.immersivePlayback.renderedView(card.id, playing) else localView
+            val ambientSurface = ambientView?.videoSurfaceView as? SurfaceView
+            if (ambientView != null && ambientSurface != null) {
+                val requestId = remember(playing, preview.episode?.id, card.id) {
+                    playing.hashCode().toLong() * 31L + (preview.episode?.id?.hashCode()?.toLong()
+                        ?: card.id.hashCode().toLong())
                 }
-            } else {
-                PosterImage(card.cover, Modifier.fillMaxSize().testTag("immersive_poster_$page"))
-                if (BuildConfig.DEBUG && visible) LaunchedEffect(card.id) {
-                    Log.d("FeedPreload", "poster_visible card=${card.id} page=$page")
+                val ambientPlayback = VideoPlaybackUi(
+                    player = playing,
+                    isPlaying = !preview.paused && !preview.ended,
+                    ended = preview.ended,
+                    positionMs = if (preview.paused) preview.positionMs() else 0L,
+                    videoWidth = preview.videoSize.displayWidth,
+                    videoHeight = preview.videoSize.height,
+                    matchesRequest = { request ->
+                        request == requestId && preview.player === playing && preview.cardId == card.id &&
+                            (!sharedSurface || model.immersivePlayback.hasSurfaceFor(card.id))
+                    },
+                )
+                key(playing, ambientSurface) {
+                    AmbientVideoBackdrop(
+                        view = ambientView,
+                        surface = ambientSurface,
+                        playback = ambientPlayback,
+                        requestId = requestId,
+                        framing = framing,
+                        onReady = { ambientReady = true },
+                    )
                 }
             }
         }
-        if (!surfaceHosted && playing != null) VideoSurface(VideoPlaybackUi(player = playing, isPlaying = !preview.paused),
-            Modifier.fillMaxSize().alpha(if (preview.rendered) 1f else 0f), aspectMode = aspectMode)
         if (commentsVisible) {
             Box(Modifier.fillMaxSize().testTag("immersive_comment_video")
                 .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onDismissComments)
                 .semantics { contentDescription = "关闭评论" })
             return@BoxWithConstraints
+        }
+        // Keep one opaque placeholder until the target framing is synced, the first frame is rendered, and
+        // ambient background (when enabled) has its first frame; then reveal everything at once.
+        if (!openingPlayer && !videoRevealed) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (frame != null && preview?.failed != true && frame.matches(framing)) {
+                    ReturnFeedFrame(frame, framing, Modifier.fillMaxSize().testTag("immersive_return_frame_$page"))
+                    if (BuildConfig.DEBUG && visible) LaunchedEffect(card.id, frame.episodeId) {
+                        Log.d("FeedPreload", "return_frame card=${card.id} episode=${frame.episodeId} page=$page")
+                    }
+                } else {
+                    PosterImage(card.cover, Modifier.fillMaxSize().testTag("immersive_poster_$page"))
+                    if (BuildConfig.DEBUG && visible) LaunchedEffect(card.id) {
+                        Log.d("FeedPreload", "poster_visible card=${card.id} page=$page")
+                    }
+                }
+            }
         }
         // Tap pauses / resumes and holding either side plays at 2×, as in the full player; the buttons drawn above
         // keep their own clicks and a vertical drag still belongs to the pager.
@@ -829,9 +916,9 @@ private fun FeedPlayButton(card: DramaCard, page: Int, preview: FeedPreviewUi?, 
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    Color(0xFFC94426).copy(alpha = 0.56f),
+                                    LocalHongguoPalette.current.accountHeroStart.copy(alpha = 0.56f),
                                     CoralGlow.copy(alpha = 0.82f),
-                                    Color(0xFFFFD099).copy(alpha = 0.92f),
+                                    LocalHongguoPalette.current.highlightOnDark.copy(alpha = 0.92f),
                                 )
                             )
                         ),
@@ -1014,7 +1101,7 @@ private fun TheaterTopFiveRail(ranked: List<DramaCard>, model: HongguoViewModel,
             items(ranked.indices.toList(), key = { idx -> ranked[idx].id }) { idx ->
                 val card = ranked[idx]
                 val numColor = when (idx) {
-                    0 -> Color(0xFFFF8B74)
+                    0 -> LocalHongguoPalette.current.accentText
                     1 -> Color(0xFFFBBF24)
                     2 -> Color(0xFFE2E8F0)
                     else -> Color.White.copy(alpha = 0.88f)

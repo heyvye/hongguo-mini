@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -207,9 +208,9 @@ internal class ImmersivePlaybackHandoff {
     }
 
     /** Read the scroll position during placement, without resizing the video or recomposing on each frame. */
-    fun followFeedPage(player: ExoPlayer, viewport: Rect, aspectMode: PlayerAspectMode, offsetY: () -> Int): () -> Unit {
+    fun followFeedPage(player: ExoPlayer, viewport: Rect, framing: PlayerFraming, offsetY: () -> Int): () -> Unit {
         if (surfacePlayer !== player) return {}
-        updateSurfaceViewport(player, viewport, aspectMode)
+        updateSurfaceViewport(player, viewport, framing)
         feedOffsetY = offsetY
         return { if (feedOffsetY === offsetY) feedOffsetY = null }
     }
@@ -570,12 +571,14 @@ internal fun rememberVideoPlayback(
                 }
                 active.setPreloadConfiguration(ExoPlayer.PreloadConfiguration(3_000_000L))
                 val listener = VideoFrameMetadataListener { _, _, _, _ ->
-                    if (slots.frameArmed.compareAndSet(true, false)) {
-                        val targetRequestId = slots.frameTargetRequestId.get()
+                    if (slots.frameArmed.get()) {
                         mainHandler.post {
                             if (!isCurrent(active)) return@post
                             val slot = slots.current ?: return@post
-                            if (slot.video.requestId == targetRequestId) {
+                            val targetRequestId = slots.frameTargetRequestId.get()
+                            if (slot.video.requestId == targetRequestId &&
+                                active.currentMediaItem?.mediaId == slot.sourceMediaId &&
+                                slots.frameArmed.compareAndSet(true, false)) {
                                 model.onFirstFrame(slot.video.episodeId, slot.video.requestId)
                             }
                         }
@@ -685,6 +688,7 @@ internal fun rememberVideoPlayback(
                     override fun onRenderedFirstFrame() {
                         if (!isCurrent(active)) return
                         val slot = slots.current ?: return
+                        if (active.currentMediaItem?.mediaId != slot.sourceMediaId) return
                         slots.frameArmed.set(false)
                         model.immersivePlayback.surfaceFrameRendered(active)
                         model.onFirstFrame(slot.video.episodeId, slot.video.requestId)
@@ -979,15 +983,26 @@ internal fun ImmersiveVideoHost(handoff: ImmersivePlaybackHandoff, content: @Com
         }.then(size)
         Box(Modifier.fillMaxSize().background(Color.Black))
         if (player != null) {
-            val framing = handoff.surfaceFraming
-            val surfaceModifier = if (framing != null && framing.customLayout) with(density) {
-                Modifier.requiredSize(framing.viewWidth.toDp(), framing.viewHeight.toDp())
-                    .offset { IntOffset(framing.offsetX, framing.offsetY) }
-            } else Modifier.fillMaxSize()
+            val framing = handoff.surfaceFraming ?: PlayerFraming(
+                viewportWidth = 0, viewportHeight = 0, viewWidth = 0, viewHeight = 0,
+                offsetX = 0, offsetY = 0, resizeMode = handoff.surfaceAspectMode,
+                picture = IntRect(0, 0, 0, 0), forward = true, letterboxed = false, customLayout = false,
+            )
             Box(placement.clipToBounds(), contentAlignment = Alignment.TopStart) {
-                VideoSurface(VideoPlaybackUi(player = player, isPlaying = playing), surfaceModifier,
-                    keepContentOnReset = true, handoff = handoff,
-                    aspectMode = framing?.resizeMode ?: handoff.surfaceAspectMode)
+                FramedVideoSurface(framing, Modifier.fillMaxSize()) {
+                    VideoSurface(
+                        VideoPlaybackUi(player = player, isPlaying = playing),
+                        Modifier.fillMaxSize(),
+                        keepContentOnReset = true,
+                        handoff = handoff,
+                        aspectMode = framing.resizeMode,
+                    )
+                }
+                // Keep the PlayerView mounted while the feed/player viewport is being re-synced, but do not
+                // let its full-screen fallback placement leak through the landscape rail gutter.
+                if (viewport == null) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
             }
         }
         CompositionLocalProvider(LocalImmersiveSurfaceHosted provides true, content = content)

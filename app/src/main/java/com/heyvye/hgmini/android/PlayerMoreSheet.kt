@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +61,15 @@ internal enum class PlayerMoreSubview {
     DANMAKU,
 }
 
-private val MoreSheetAccent = Color(0xFFF08058)
-private val MoreSheetAccentDeep = Color(0xFFD4522F)
+private val MoreSheetAccent: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.sheetAccent
+private val MoreSheetAccentDeep: Color @Composable @ReadOnlyComposable
+    get() = LocalHongguoPalette.current.sheetAccentDeep
 private val MoreSheetCardBg = Color.White.copy(alpha = 0.055f)
 private val MoreSheetBorder = Color.White.copy(alpha = 0.08f)
 private val MoreSheetTrackBg = Color.Black.copy(alpha = 0.34f)
+/** Text/icon ink for bright accent-filled controls, matching the dark gray action-tile backing. */
+private val MoreSheetHighlightInk = Color(0xFF26262A)
 internal val MoreQualityOrder = listOf("", "1080p", "720p", "480p")
 
 private fun moreQualityHint(quality: String): String = when (quality.lowercase(Locale.ROOT)) {
@@ -406,7 +411,7 @@ private fun MoreFrameCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("放大裁切", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text("播放画幅", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         FrameModeGroup(
             title = "顺向视频画幅",
             hint = "横屏播横视频 · 竖屏播竖视频",
@@ -433,7 +438,7 @@ private fun MoreFrameCard(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("氛围背景", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("仅为逆向视频的留边区域显示模糊画面", color = Color.White.copy(alpha = 0.50f), fontSize = 11.sp)
+                Text("仅作用于逆向视频留边", color = Color.White.copy(alpha = 0.50f), fontSize = 11.sp)
             }
             Switch(
                 checked = state.ambientBackground,
@@ -604,7 +609,7 @@ private fun MoreSegmentItem(
     ) {
         Text(
             text = text,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+            color = if (selected) MoreSheetHighlightInk else Color.White.copy(alpha = 0.72f),
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             textAlign = TextAlign.Center,
@@ -782,7 +787,7 @@ private fun TimerOptionRow(title: String, subtitle: String, selected: Boolean, o
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Icon(AppIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Icon(AppIcons.Check, contentDescription = null, tint = MoreSheetHighlightInk, modifier = Modifier.size(12.dp))
             }
         }
     }
@@ -955,7 +960,7 @@ private fun MoreTimerCustomView(
     ) {
         Text(
             if (!useClock) "确认开启（${durText}后关闭）" else "确认开启（${clockPreview.label} 关闭）",
-            color = Color.White,
+            color = MoreSheetHighlightInk,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
         )
