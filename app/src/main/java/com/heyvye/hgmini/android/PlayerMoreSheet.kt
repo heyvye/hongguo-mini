@@ -86,7 +86,9 @@ internal fun PlayerMoreContent(
     isPortrait: Boolean = true,
     subview: PlayerMoreSubview,
     onSubviewChange: (PlayerMoreSubview) -> Unit,
-    onSelectAspectMode: (PlayerAspectMode) -> Unit,
+    onSelectForwardFrameMode: (VideoFrameMode) -> Unit,
+    onSelectReverseFrameMode: (VideoFrameMode) -> Unit,
+    onToggleAmbientBackground: () -> Unit,
     onSelectQuality: (String) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onToggleBackgroundPlayback: () -> Unit,
@@ -122,7 +124,9 @@ internal fun PlayerMoreContent(
                 isPortrait = isPortrait,
                 onOpenTimer = { onSubviewChange(PlayerMoreSubview.TIMER) },
                 onOpenDanmaku = { onSubviewChange(PlayerMoreSubview.DANMAKU) },
-                onSelectAspectMode = onSelectAspectMode,
+                onSelectForwardFrameMode = onSelectForwardFrameMode,
+                onSelectReverseFrameMode = onSelectReverseFrameMode,
+                onToggleAmbientBackground = onToggleAmbientBackground,
                 onSelectQuality = onSelectQuality,
                 onSelectSpeed = onSelectSpeed,
                 onToggleBackgroundPlayback = onToggleBackgroundPlayback,
@@ -173,7 +177,9 @@ private fun MoreMainView(
     isPortrait: Boolean,
     onOpenTimer: () -> Unit,
     onOpenDanmaku: () -> Unit,
-    onSelectAspectMode: (PlayerAspectMode) -> Unit,
+    onSelectForwardFrameMode: (VideoFrameMode) -> Unit,
+    onSelectReverseFrameMode: (VideoFrameMode) -> Unit,
+    onToggleAmbientBackground: () -> Unit,
     onSelectQuality: (String) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onToggleBackgroundPlayback: () -> Unit,
@@ -355,17 +361,12 @@ private fun MoreMainView(
         }
     }
 
-    MoreSegmentCard("画面比例", state.playerAspectMode.hint) {
-        PlayerAspectMode.entries.forEach { mode ->
-            MoreSegmentItem(
-                text = mode.label,
-                selected = state.playerAspectMode == mode,
-                tag = "player_aspect_${mode.key}",
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectAspectMode(mode) },
-            )
-        }
-    }
+    MoreFrameCard(
+        state = state,
+        onSelectForward = onSelectForwardFrameMode,
+        onSelectReverse = onSelectReverseFrameMode,
+        onToggleAmbient = onToggleAmbientBackground,
+    )
 
     if (!isPortrait && !state.offlinePlayback) MoreQualityCard(state.playbackQuality, onSelectQuality)
 
@@ -386,6 +387,102 @@ private fun MoreMainView(
         )
         Text("长按画面临时 ${playbackSpeedLabel(state.holdPlaybackSpeed)}", color = Color.White.copy(alpha = .6f),
             fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun MoreFrameCard(
+    state: HongguoUiState,
+    onSelectForward: (VideoFrameMode) -> Unit,
+    onSelectReverse: (VideoFrameMode) -> Unit,
+    onToggleAmbient: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MoreSheetCardBg)
+            .border(1.dp, MoreSheetBorder, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("放大裁切", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        FrameModeGroup(
+            title = "顺向视频画幅",
+            hint = "横屏播横视频 · 竖屏播竖视频",
+            selected = state.forwardFrameMode,
+            tagPrefix = "player_forward",
+            onSelect = onSelectForward,
+        )
+        FrameModeGroup(
+            title = "逆向视频画幅",
+            hint = "横屏播竖视频 · 竖屏播横视频",
+            selected = state.reverseFrameMode,
+            tagPrefix = "player_reverse",
+            onSelect = onSelectReverse,
+        )
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("player_ambient_bg")
+                .clickable(role = Role.Switch) { onToggleAmbient() }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("氛围背景", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("仅为逆向视频的留边区域显示模糊画面", color = Color.White.copy(alpha = 0.50f), fontSize = 11.sp)
+            }
+            Switch(
+                checked = state.ambientBackground,
+                onCheckedChange = { onToggleAmbient() },
+                modifier = Modifier.scale(0.85f).testTag("player_ambient_bg_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MoreSheetAccent,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.20f),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.30f),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FrameModeGroup(
+    title: String,
+    hint: String,
+    selected: VideoFrameMode,
+    tagPrefix: String,
+    onSelect: (VideoFrameMode) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(
+                hint,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                textAlign = TextAlign.End,
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(Modifier.fillMaxWidth().moreSegmentTrack(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VideoFrameMode.entries.forEach { mode ->
+                MoreSegmentItem(
+                    text = mode.label,
+                    selected = selected == mode,
+                    tag = "${tagPrefix}_${mode.key}",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(mode) },
+                )
+            }
+        }
     }
 }
 

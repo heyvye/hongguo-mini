@@ -170,6 +170,8 @@ internal class ImmersivePlaybackHandoff {
         private set
     var surfaceAspectMode by mutableStateOf(PlayerAspectMode.FIT)
         private set
+    var surfaceFraming by mutableStateOf<PlayerFraming?>(null)
+        private set
     var feedOffsetY by mutableStateOf<(() -> Int)?>(null)
         private set
 
@@ -194,6 +196,7 @@ internal class ImmersivePlaybackHandoff {
         feedOffsetY = null
         surfaceViewport = null
         surfaceAspectMode = PlayerAspectMode.FIT
+        surfaceFraming = null
         surfaceHasFrame = false
         surfacePlayer = player
         surfaceCardId = cardId
@@ -216,7 +219,16 @@ internal class ImmersivePlaybackHandoff {
         if (surfacePlayer !== player) return
         feedOffsetY = null
         surfaceViewport = bounds
+        surfaceFraming = null
         surfaceAspectMode = aspectMode
+    }
+
+    fun updateSurfaceViewport(player: ExoPlayer, bounds: Rect?, framing: PlayerFraming) {
+        if (surfacePlayer !== player) return
+        feedOffsetY = null
+        surfaceViewport = bounds
+        surfaceFraming = framing
+        surfaceAspectMode = framing.resizeMode
     }
 
     fun detachSurface(player: ExoPlayer) {
@@ -225,6 +237,7 @@ internal class ImmersivePlaybackHandoff {
         surfaceCardId = null
         feedOffsetY = null
         surfaceViewport = null
+        surfaceFraming = null
         surfaceAspectMode = PlayerAspectMode.FIT
         surfaceHasFrame = false
     }
@@ -966,8 +979,16 @@ internal fun ImmersiveVideoHost(handoff: ImmersivePlaybackHandoff, content: @Com
         }.then(size)
         Box(Modifier.fillMaxSize().background(Color.Black))
         if (player != null) {
-            VideoSurface(VideoPlaybackUi(player = player, isPlaying = playing), placement, keepContentOnReset = true,
-                handoff = handoff, aspectMode = handoff.surfaceAspectMode)
+            val framing = handoff.surfaceFraming
+            val surfaceModifier = if (framing != null && framing.customLayout) with(density) {
+                Modifier.requiredSize(framing.viewWidth.toDp(), framing.viewHeight.toDp())
+                    .offset { IntOffset(framing.offsetX, framing.offsetY) }
+            } else Modifier.fillMaxSize()
+            Box(placement.clipToBounds(), contentAlignment = Alignment.TopStart) {
+                VideoSurface(VideoPlaybackUi(player = player, isPlaying = playing), surfaceModifier,
+                    keepContentOnReset = true, handoff = handoff,
+                    aspectMode = framing?.resizeMode ?: handoff.surfaceAspectMode)
+            }
         }
         CompositionLocalProvider(LocalImmersiveSurfaceHosted provides true, content = content)
     }

@@ -58,6 +58,15 @@ enum class PlayerAspectMode(val key: String, val label: String, val hint: String
     }
 }
 
+enum class VideoFrameMode(val key: String, val label: String) {
+    COMPLETE("complete", "完整画幅"),
+    OPTIMIZED_CROP("crop", "优化裁切");
+
+    companion object {
+        fun fromKey(key: String?): VideoFrameMode = entries.firstOrNull { it.key == key } ?: COMPLETE
+    }
+}
+
 /** Notice when a manually chosen quality had to fall back to a nearby available track. */
 internal fun qualityFallbackNotice(requested: String, actualDefinition: String): String? {
     if (requested.isEmpty() || actualDefinition.isBlank()) return null

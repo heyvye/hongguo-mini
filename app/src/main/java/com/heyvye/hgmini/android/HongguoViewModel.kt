@@ -203,7 +203,9 @@ data class HongguoUiState(
     /** 长按手势锁定的倍速，仅在本次播放会话内有效，不随 [playbackSpeed] 持久化。 */
     val sessionPlaybackSpeed: Float? = null,
     val playbackQuality: String = "",
-    val playerAspectMode: PlayerAspectMode = PlayerAspectMode.FIT,
+    val forwardFrameMode: VideoFrameMode = VideoFrameMode.COMPLETE,
+    val reverseFrameMode: VideoFrameMode = VideoFrameMode.COMPLETE,
+    val ambientBackground: Boolean = false,
     val resumePlayWhenReady: Boolean = true,
     /** 弹幕 rendering preferences; the per-episode comments themselves live in the player layer. */
     val danmaku: DanmakuSettings = DanmakuSettings(),
@@ -260,7 +262,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
             finishCurrentEpisodeAfterCountdown = preferences.getBoolean("sleep_timer_finish_episode", true),
         ),
         playbackQuality = preferences.getString("playback_quality", "").orEmpty().takeIf { it in PlaybackQualities } ?: "",
-        playerAspectMode = PlayerAspectMode.fromKey(preferences.getString("player_aspect_mode", null)),
+        forwardFrameMode = initialFrameMode("player_forward_frame"),
+        reverseFrameMode = initialFrameMode("player_reverse_frame"),
+        ambientBackground = preferences.getBoolean("player_ambient_bg", false),
         playbackSpeed = runCatching { normalizedPlaybackSpeed(preferences.getFloat("playback_speed", 1f)) }
             .getOrNull() ?: 1f,
         danmaku = DanmakuSettings(
@@ -1643,10 +1647,28 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     }
     fun consumeThemeHint() = mutableState.update { it.copy(themeHint = null) }
 
-    fun setPlayerAspectMode(mode: PlayerAspectMode) {
-        if (state.value.playerAspectMode == mode) return
-        preferences.edit { putString("player_aspect_mode", mode.key) }
-        mutableState.update { it.copy(playerAspectMode = mode) }
+    private fun initialFrameMode(preferenceKey: String): VideoFrameMode {
+        preferences.getString(preferenceKey, null)?.let { return VideoFrameMode.fromKey(it) }
+        val legacy = preferences.getString("player_aspect_mode", null)
+        return if (legacy == "zoom" || legacy == "fill") VideoFrameMode.OPTIMIZED_CROP else VideoFrameMode.COMPLETE
+    }
+
+    fun setForwardFrameMode(mode: VideoFrameMode) {
+        if (state.value.forwardFrameMode == mode) return
+        preferences.edit { putString("player_forward_frame", mode.key) }
+        mutableState.update { it.copy(forwardFrameMode = mode) }
+    }
+
+    fun setReverseFrameMode(mode: VideoFrameMode) {
+        if (state.value.reverseFrameMode == mode) return
+        preferences.edit { putString("player_reverse_frame", mode.key) }
+        mutableState.update { it.copy(reverseFrameMode = mode) }
+    }
+
+    fun setAmbientBackground(enabled: Boolean) {
+        if (state.value.ambientBackground == enabled) return
+        preferences.edit { putBoolean("player_ambient_bg", enabled) }
+        mutableState.update { it.copy(ambientBackground = enabled) }
     }
 
     fun setPlaybackSpeed(speed: Float) {
