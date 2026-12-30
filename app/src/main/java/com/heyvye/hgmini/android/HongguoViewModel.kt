@@ -195,7 +195,7 @@ data class HongguoUiState(
     val preloadRecommend: Boolean = true,
     val autoPictureInPicture: Boolean = false,
     val backgroundPlayback: Boolean = false,
-    val portraitHideSystemBarsWithControls: Boolean = false,
+    val portraitHideStatusBarWithControls: Boolean = false,
     val sleepTimer: SleepTimerUiState = SleepTimerUiState(),
     val sleepTimerPauseToken: Int = 0,
     val playerNotice: String? = null,
@@ -258,9 +258,12 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         preloadRecommend = preferences.getBoolean("preload_recommend", true),
         autoPictureInPicture = preferences.getBoolean("auto_picture_in_picture", false),
         backgroundPlayback = preferences.getBoolean("background_playback", false),
-        portraitHideSystemBarsWithControls = preferences.getBoolean(
-            "portrait_hide_system_bars_with_controls",
-            preferences.getBoolean("portrait_hide_status_bar", false),
+        portraitHideStatusBarWithControls = preferences.getBoolean(
+            "portrait_hide_status_bar_with_controls",
+            preferences.getBoolean(
+                "portrait_hide_system_bars_with_controls",
+                preferences.getBoolean("portrait_hide_status_bar", false),
+            ),
         ),
         sleepTimer = SleepTimerUiState(
             finishCurrentEpisodeAfterCountdown = preferences.getBoolean("sleep_timer_finish_episode", true),
@@ -1443,9 +1446,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         showPlayerNotice(if (enabled) "已开启后台播放（息屏/切后台继续听剧）" else "已关闭后台播放")
     }
 
-    fun setPortraitHideSystemBarsWithControls(enabled: Boolean) {
-        preferences.edit { putBoolean("portrait_hide_system_bars_with_controls", enabled) }
-        mutableState.update { it.copy(portraitHideSystemBarsWithControls = enabled) }
+    fun setPortraitHideStatusBarWithControls(enabled: Boolean) {
+        preferences.edit { putBoolean("portrait_hide_status_bar_with_controls", enabled) }
+        mutableState.update { it.copy(portraitHideStatusBarWithControls = enabled) }
     }
 
     fun reportPlayerPlaying(playing: Boolean) {

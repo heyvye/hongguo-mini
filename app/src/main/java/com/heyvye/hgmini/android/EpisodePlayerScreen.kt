@@ -162,16 +162,17 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = LocalView.current
     val activity = LocalActivity.current
-    // Landscape hides all system bars. In portrait, the optional switch hides both bars while the control bar is
-    // hidden (clean screen), and otherwise the legacy portrait immersive action hides only the status bar.
+    // Landscape hides all system bars. In portrait the bottom navigation bar always follows the control bar; the
+    // optional switch only makes the top status bar follow it as well. Legacy portrait immersive still hides the
+    // status bar when the switch is off.
     val fullScreen = playerHidesSystemBars(LocalConfiguration.current.orientation)
     var portraitImmersive by rememberSaveable { mutableStateOf(false) }
     var controlsHidden by remember(detail.id) { mutableStateOf(false) }
-    val hideSystemBarsForControls = !fullScreen && state.portraitHideSystemBarsWithControls && controlsHidden
-    val hideStatusBarOnly = !fullScreen && !state.portraitHideSystemBarsWithControls && portraitImmersive
+    val hideStatusBarForPortrait = !fullScreen && if (state.portraitHideStatusBarWithControls) controlsHidden else portraitImmersive
+    val hideNavigationBarForControls = !fullScreen && controlsHidden
     val currentFullScreen by rememberUpdatedState(fullScreen)
-    val currentHideStatusBarOnly by rememberUpdatedState(hideStatusBarOnly)
-    val currentHideSystemBarsForControls by rememberUpdatedState(hideSystemBarsForControls)
+    val currentHideStatusBarForPortrait by rememberUpdatedState(hideStatusBarForPortrait)
+    val currentHideNavigationBarForControls by rememberUpdatedState(hideNavigationBarForControls)
     // [active] is false while the closing player fades out: the bars and foreground state are handed back at once,
     // and taken again if the player is reopened before the fade ends.
     DisposableEffect(lifecycle, model, activity, view, active) {
@@ -181,12 +182,14 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
         val lightNavigation = controller?.isAppearanceLightNavigationBars
         val barBehavior = controller?.systemBarsBehavior
         (activity as? ComponentActivity)?.applyPlayerBarStyle()
-        controller?.let { applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly, currentHideSystemBarsForControls) }
+        controller?.let {
+            applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarForPortrait, currentHideNavigationBarForControls)
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> model.onPlayerForeground(true)
                 Lifecycle.Event.ON_RESUME -> controller?.let {
-                    applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly, currentHideSystemBarsForControls)
+                    applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarForPortrait, currentHideNavigationBarForControls)
                 }
                 Lifecycle.Event.ON_STOP -> model.onPlayerForeground(false)
                 else -> Unit
@@ -205,9 +208,10 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
             }
         }
     }
-    LaunchedEffect(activity, view, fullScreen, hideStatusBarOnly, hideSystemBarsForControls, active) {
+    LaunchedEffect(activity, view, fullScreen, hideStatusBarForPortrait, hideNavigationBarForControls, active) {
         if (active) activity?.window?.let {
-            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), fullScreen, hideStatusBarOnly, hideSystemBarsForControls)
+            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), fullScreen,
+                hideStatusBarForPortrait, hideNavigationBarForControls)
         }
     }
     // 全屏观看 locks the orientation; closing the player hands back whatever the app had before.
@@ -725,9 +729,9 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         val sheetClosed = wasSheetOpen && !sheetOpen
         wasSheetOpen = sheetOpen
         if (active && sheetClosed) activity?.window?.let {
-            val hideWithControls = !landscape && state.portraitHideSystemBarsWithControls && cleanScreen
-            val hideStatusOnly = !landscape && !state.portraitHideSystemBarsWithControls && portraitImmersive
-            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), landscape, hideStatusOnly, hideWithControls)
+            val hideStatusBar = !landscape && if (state.portraitHideStatusBarWithControls) cleanScreen else portraitImmersive
+            val hideNavigationBar = !landscape && cleanScreen
+            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), landscape, hideStatusBar, hideNavigationBar)
         }
     }
     val visibleIndex = (if (state.lastTransitionAutomatic && !pager.isScrollInProgress) selected else pager.currentPage)
@@ -2009,17 +2013,22 @@ private fun SeekDragBadge(targetMs: Long, durationMs: Long, deltaMs: Long, modif
 private fun applyPlayerSystemBars(
     controller: WindowInsetsControllerCompat,
     fullScreen: Boolean,
-    hideStatusBarOnly: Boolean,
-    hideSystemBarsForControls: Boolean,
+    hideStatusBar: Boolean,
+    hideNavigationBar: Boolean,
 ) {
     controller.isAppearanceLightStatusBars = false
     controller.isAppearanceLightNavigationBars = false
     controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     when {
-        fullScreen || hideSystemBarsForControls -> controller.hide(WindowInsetsCompat.Type.systemBars())
-        hideStatusBarOnly -> {
+        fullScreen -> controller.hide(WindowInsetsCompat.Type.systemBars())
+        hideStatusBar && hideNavigationBar -> controller.hide(WindowInsetsCompat.Type.systemBars())
+        hideStatusBar -> {
             controller.hide(WindowInsetsCompat.Type.statusBars())
             controller.show(WindowInsetsCompat.Type.navigationBars())
+        }
+        hideNavigationBar -> {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+            controller.show(WindowInsetsCompat.Type.statusBars())
         }
         else -> controller.show(WindowInsetsCompat.Type.systemBars())
     }
