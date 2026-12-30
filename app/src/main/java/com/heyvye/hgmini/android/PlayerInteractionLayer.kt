@@ -40,10 +40,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-/** Fingers moving apart turn the clean screen on, together off; null until the pinch is clear. */
-internal fun pinchCleanScreen(scale: Float): Boolean? = when {
-    scale >= 1.18f -> true
-    scale <= .85f -> false
+/** Fingers moving apart switch the picture to optimized crop; together restore the complete frame. */
+internal fun pinchFrameMode(scale: Float): VideoFrameMode? = when {
+    scale >= 1.18f -> VideoFrameMode.OPTIMIZED_CROP
+    scale <= .85f -> VideoFrameMode.COMPLETE
     else -> null
 }
 
@@ -81,10 +81,11 @@ internal fun seekDragMayStart(downY: Float, height: Float, topEdge: Float, botto
 internal fun isSidewaysDrag(dx: Float, dy: Float): Boolean = kotlin.math.abs(dx) >= 2f * kotlin.math.abs(dy)
 
 /**
- * Sits above the pager and sees every pointer first: once a second finger lands, the gesture belongs to the pinch, so
- * neither the page swipe nor the tap and hold below react, including to the finger left down after the other lifts.
+ * Sits above the pager and sees every pointer first: once a second finger lands, the gesture belongs to the frame
+ * pinch, so neither the page swipe nor the tap and hold below react, including to the finger left down after the
+ * other lifts.
  */
-internal fun Modifier.playerPinch(enabled: Boolean, onDecided: (Boolean) -> Unit): Modifier = pointerInput(enabled) {
+internal fun Modifier.playerPinch(enabled: Boolean, onDecided: (VideoFrameMode) -> Unit): Modifier = pointerInput(enabled) {
     if (!enabled) return@pointerInput
     awaitEachGesture {
         var startSpan = 0f
@@ -95,7 +96,7 @@ internal fun Modifier.playerPinch(enabled: Boolean, onDecided: (Boolean) -> Unit
             if (pressed.size >= 2) {
                 val span = (pressed[0].position - pressed[1].position).getDistance()
                 if (startSpan == 0f) startSpan = span
-                else if (!decided && startSpan > 0f) pinchCleanScreen(span / startSpan)?.let {
+                else if (!decided && startSpan > 0f) pinchFrameMode(span / startSpan)?.let {
                     decided = true
                     onDecided(it)
                 }

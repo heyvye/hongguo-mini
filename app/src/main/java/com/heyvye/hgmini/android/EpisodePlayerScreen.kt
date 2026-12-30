@@ -162,13 +162,16 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = LocalView.current
     val activity = LocalActivity.current
-    // Landscape hides all system bars; portrait hides ONLY the top status bar when portrait immersive is active
-    // (keeping the bottom navigation bar untouched so swipe-to-next never fights system home gestures).
+    // Landscape hides all system bars. In portrait, the optional switch hides both bars while the control bar is
+    // hidden (clean screen), and otherwise the legacy portrait immersive action hides only the status bar.
     val fullScreen = playerHidesSystemBars(LocalConfiguration.current.orientation)
-    var portraitImmersive by rememberSaveable(state.portraitHideStatusBar) { mutableStateOf(state.portraitHideStatusBar) }
-    val hideStatusBarOnly = !fullScreen && portraitImmersive
+    var portraitImmersive by rememberSaveable { mutableStateOf(false) }
+    var controlsHidden by remember(detail.id) { mutableStateOf(false) }
+    val hideSystemBarsForControls = !fullScreen && state.portraitHideSystemBarsWithControls && controlsHidden
+    val hideStatusBarOnly = !fullScreen && !state.portraitHideSystemBarsWithControls && portraitImmersive
     val currentFullScreen by rememberUpdatedState(fullScreen)
     val currentHideStatusBarOnly by rememberUpdatedState(hideStatusBarOnly)
+    val currentHideSystemBarsForControls by rememberUpdatedState(hideSystemBarsForControls)
     // [active] is false while the closing player fades out: the bars and foreground state are handed back at once,
     // and taken again if the player is reopened before the fade ends.
     DisposableEffect(lifecycle, model, activity, view, active) {
@@ -178,11 +181,13 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
         val lightNavigation = controller?.isAppearanceLightNavigationBars
         val barBehavior = controller?.systemBarsBehavior
         (activity as? ComponentActivity)?.applyPlayerBarStyle()
-        controller?.let { applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly) }
+        controller?.let { applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly, currentHideSystemBarsForControls) }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> model.onPlayerForeground(true)
-                Lifecycle.Event.ON_RESUME -> controller?.let { applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly) }
+                Lifecycle.Event.ON_RESUME -> controller?.let {
+                    applyPlayerSystemBars(it, currentFullScreen, currentHideStatusBarOnly, currentHideSystemBarsForControls)
+                }
                 Lifecycle.Event.ON_STOP -> model.onPlayerForeground(false)
                 else -> Unit
             }
@@ -200,9 +205,9 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
             }
         }
     }
-    LaunchedEffect(activity, view, fullScreen, hideStatusBarOnly, active) {
+    LaunchedEffect(activity, view, fullScreen, hideStatusBarOnly, hideSystemBarsForControls, active) {
         if (active) activity?.window?.let {
-            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), fullScreen, hideStatusBarOnly)
+            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), fullScreen, hideStatusBarOnly, hideSystemBarsForControls)
         }
     }
     // 全屏观看 locks the orientation; closing the player hands back whatever the app had before.
@@ -234,6 +239,7 @@ internal fun EpisodePlayerScreen(state: HongguoUiState, model: HongguoViewModel,
             active = active,
             portraitImmersive = portraitImmersive,
             onPortraitImmersiveChange = { portraitImmersive = it },
+            onControlsHiddenChange = { controlsHidden = it },
             onCommentsLogin = onCommentsLogin,
         )
     }
@@ -328,6 +334,7 @@ private enum class PlayerPopup { SPEED, QUALITY, DANMAKU }
 private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail: DramaDetail, accountModel: AccountViewModel?,
                          pickingTv: Boolean,
                          active: Boolean, portraitImmersive: Boolean, onPortraitImmersiveChange: (Boolean) -> Unit,
+                         onControlsHiddenChange: (Boolean) -> Unit,
                          onCommentsLogin: () -> Unit) {
     if (detail.episodes.isEmpty()) return
     val selected = state.episodePosition.coerceIn(detail.episodes.indices)
@@ -357,7 +364,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
     var doubleSpeedHeld by remember(state.video?.requestId) { mutableStateOf(false) }
     var seeking by remember(state.video?.requestId) { mutableStateOf(false) }
     var seekFraction by remember(state.video?.requestId) { mutableStateOf<Float?>(null) }
-    // 清屏: only the picture remains until a tap, an inward pinch or back brings the controls back.
+    // 清屏: only the picture remains until a tap or back brings the controls back.
     var cleanScreen by rememberSaveable(detail.id) { mutableStateOf(false) }
     // Where a sideways drag across the picture began; non-null while that drag moves the progress.
     var dragSeekFrom by remember(state.video?.requestId) { mutableStateOf<Long?>(null) }
@@ -457,6 +464,19 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
             lastValidVideoHeight = playback.videoHeight
         }
     }
+    // Pinch switches the current forward/reverse picture between the complete frame and optimized crop, updating
+    // and persisting the same setting shown in the player sheet.
+    val pinchForward = framingVideoWidth > 0 && framingVideoHeight > 0 &&
+        (framingVideoWidth == framingVideoHeight || (framingVideoWidth > framingVideoHeight) == landscape)
+    val pinchFrameMode: (VideoFrameMode) -> Unit = { target ->
+        if (framingVideoWidth > 0 && framingVideoHeight > 0) {
+            val current = if (pinchForward) state.forwardFrameMode else state.reverseFrameMode
+            if (target != current) {
+                if (pinchForward) model.setForwardFrameMode(target) else model.setReverseFrameMode(target)
+            }
+        }
+    }
+    val currentPinchFrameMode by rememberUpdatedState(pinchFrameMode)
     val toggleSpeedLock: () -> Boolean = {
         if (active && doubleSpeedHeld && !sheetOpen && activeVideo != null &&
             playback.player?.isPlaying == true && model.state.value.video?.requestId == activeVideo.requestId
@@ -551,6 +571,9 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         FullScreenControlsMillis, containsIcons = true, containsText = true, containsControls = true,
     ) ?: FullScreenControlsMillis
     val chromeHidden = cleanScreen || holdActive || inPip || touchLocked || showComments
+    LaunchedEffect(cleanScreen, active) {
+        if (active) onControlsHiddenChange(cleanScreen)
+    }
     val levelControlsVisible = landscape && active && !chromeHidden && !playerPanelOpen && !seeking && !verticalGestureActive
     LaunchedEffect(levelControlsVisible) {
         if (!levelControlsVisible) {
@@ -559,10 +582,10 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
             levelPressCount = 0
         }
     }
-    BackHandler(enabled = cleanScreen || (!landscape && portraitImmersive && !state.portraitHideStatusBar)) {
+    BackHandler(enabled = cleanScreen || (!landscape && portraitImmersive)) {
         if (cleanScreen) {
             cleanScreen = false
-            if (!landscape && portraitImmersive && !state.portraitHideStatusBar) {
+            if (!landscape && portraitImmersive) {
                 onPortraitImmersiveChange(false)
                 model.showPlayerNotice("已退出竖屏沉浸")
             }
@@ -603,7 +626,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         }
     }
     // Anything the viewer has to act on brings the controls back: an error, a pause they did not ask for, or an
-    // ending with nothing playing next. Pinching while already paused stays clean, since this only runs on a change.
+    // ending with nothing playing next.
     val endedForGood = playback.ended && !(state.autoPlayNext && selected + 1 < detail.episodes.size)
     LaunchedEffect(playback.playWhenReady, endedForGood, state.playbackError) {
         if ((!playback.playWhenReady && !keepCleanOnPause) || endedForGood || state.playbackError != null) cleanScreen = false
@@ -702,7 +725,9 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
         val sheetClosed = wasSheetOpen && !sheetOpen
         wasSheetOpen = sheetOpen
         if (active && sheetClosed) activity?.window?.let {
-            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), landscape, !landscape && portraitImmersive)
+            val hideWithControls = !landscape && state.portraitHideSystemBarsWithControls && cleanScreen
+            val hideStatusOnly = !landscape && !state.portraitHideSystemBarsWithControls && portraitImmersive
+            applyPlayerSystemBars(WindowCompat.getInsetsController(it, view), landscape, hideStatusOnly, hideWithControls)
         }
     }
     val visibleIndex = (if (state.lastTransitionAutomatic && !pager.isScrollInProgress) selected else pager.currentPage)
@@ -858,18 +883,9 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                 playerOrigin = it.positionInRoot()
                 pagerHeightPx = it.size.height
             }
-            .playerPinch(active && !sheetOpen && !landscape && !inPip) { expand ->
-                if (expand) {
-                    val entering = !portraitImmersive || !cleanScreen
-                    onPortraitImmersiveChange(true)
-                    cleanScreen = true
-                    if (entering) model.showPlayerNotice("已进入竖屏沉浸，双指捏合退出")
-                } else {
-                    val wasImmersive = portraitImmersive
-                    onPortraitImmersiveChange(false)
-                    cleanScreen = false
-                    if (wasImmersive) model.showPlayerNotice("已退出竖屏沉浸")
-                }
+            .playerPinch(active && activeVideo != null && playback.player != null && frameReady && !failed &&
+                framingVideoWidth > 0 && framingVideoHeight > 0 && !sheetOpen && !inPip && !touchLocked) {
+                currentPinchFrameMode(it)
             },
         drawer = { drawerModifier ->
             val episode = detail.episodes[selected]
@@ -979,9 +995,15 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                             BoxWithConstraints(Modifier.fillMaxSize()) {
                                 // 播放页是满屏绘制（含状态栏区域），顶栏和状态栏大约占到 80dp，
                                 // 弹幕带从它下方起步：竖屏横向视频时正好落进上方黑边里，竖屏竖视频则贴着标题下方。
+                                val statusBarTop = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+                                val portraitForwardCrop = !landscape && pinchForward &&
+                                    state.forwardFrameMode == VideoFrameMode.OPTIMIZED_CROP
                                 val headerPad = when {
                                     landscape -> 5.dp
-                                    showComments -> WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 5.dp
+                                    showComments -> statusBarTop + 5.dp
+                                    portraitForwardCrop -> WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                                        .asPaddingValues().calculateTopPadding()
                                     else -> 80.dp
                                 }
                                 // 竖屏底部改为红果极简选集条 + 细进度条 + 剧名，留白收紧至 112dp。
@@ -1544,7 +1566,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                         } else {
                             onPortraitImmersiveChange(true)
                             cleanScreen = true
-                            model.showPlayerNotice("已进入竖屏沉浸，双指捏合退出")
+                            model.showPlayerNotice("已进入竖屏沉浸")
                         }
                     },
                     onSleepTimerOff = { model.setSleepTimerOff() },
@@ -1988,12 +2010,13 @@ private fun applyPlayerSystemBars(
     controller: WindowInsetsControllerCompat,
     fullScreen: Boolean,
     hideStatusBarOnly: Boolean,
+    hideSystemBarsForControls: Boolean,
 ) {
     controller.isAppearanceLightStatusBars = false
     controller.isAppearanceLightNavigationBars = false
     controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     when {
-        fullScreen -> controller.hide(WindowInsetsCompat.Type.systemBars())
+        fullScreen || hideSystemBarsForControls -> controller.hide(WindowInsetsCompat.Type.systemBars())
         hideStatusBarOnly -> {
             controller.hide(WindowInsetsCompat.Type.statusBars())
             controller.show(WindowInsetsCompat.Type.navigationBars())

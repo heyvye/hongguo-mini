@@ -78,6 +78,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import com.heyvye.hgmini.account.AccountSection
 import com.heyvye.hgmini.account.AccountSessionStatus
 import com.heyvye.hgmini.account.AccountForegroundEffect
@@ -168,6 +169,7 @@ class MainActivity : ComponentActivity() {
                     LocalAccountHeroUnderBar provides { accountHeroUnderBar = it },
                 ) {
                 val pageStates = rememberSaveableStateHolder()
+                val retainedDetailKeys = remember { LinkedHashSet<String>() }
                 val accountModel: AccountViewModel = viewModel()
                 val accountState by accountModel.state.collectAsStateWithLifecycle()
                 AccountForegroundEffect(accountModel, accountState.sessionStatus)
@@ -294,6 +296,22 @@ class MainActivity : ComponentActivity() {
                             showDetailPage -> "detail_${state.selectedCard!!.id}"
                             state.tab.isLibrary -> "tab_${AppTab.FAVORITES.name}"
                             else -> "tab_${state.tab.name}"
+                        }
+                        // Keep saveable UI state only for the visible detail and the one parent it can return to.
+                        // Leaving the detail tree clears its remembered scroll/expansion state.
+                        LaunchedEffect(screenKey, showDetailPage) {
+                            val detailKey = screenKey.takeIf { it.startsWith("detail_") }
+                            if (detailKey != null) retainedDetailKeys += detailKey
+                            // Wait for the slide transition to dispose its outgoing page before pruning.
+                            delay(320)
+                            val keep = HashSet<String>()
+                            if (showDetailPage && detailKey != null) keep += detailKey
+                            model.detailReturnCardId()?.let { keep += "detail_$it" }
+                            val stale = retainedDetailKeys.filter { it !in keep }
+                            stale.forEach {
+                                pageStates.removeState(it)
+                                retainedDetailKeys.remove(it)
+                            }
                         }
                         Column(Modifier.fillMaxSize()
                             .then(if (floatingNav && !glassOverVideo) Modifier.glassBackdropSource(backdrop).background(screenCanvas) else Modifier)

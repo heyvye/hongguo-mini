@@ -1124,11 +1124,11 @@ internal fun PlaybackSettingsScreen(state: HongguoUiState, model: HongguoViewMod
                     onChange = model::setBackgroundPlayback,
                 )
                 SettingSwitch(
-                    title = "竖屏默认隐藏状态栏",
-                    subtitle = "竖屏播放时自动隐藏顶部时间与电量栏；也可随时双指放大/捏合切换沉浸模式",
-                    checked = state.portraitHideStatusBar,
-                    tag = "settings_portrait_hide_status_bar",
-                    onChange = model::setPortraitHideStatusBar,
+                    title = "竖屏随控制栏隐藏系统栏",
+                    subtitle = "竖屏隐藏控制栏时，同时隐藏状态栏和底部导航横条",
+                    checked = state.portraitHideSystemBarsWithControls,
+                    tag = "settings_portrait_hide_system_bars_with_controls",
+                    onChange = model::setPortraitHideSystemBarsWithControls,
                 )
             }
         }

@@ -195,7 +195,7 @@ data class HongguoUiState(
     val preloadRecommend: Boolean = true,
     val autoPictureInPicture: Boolean = false,
     val backgroundPlayback: Boolean = false,
-    val portraitHideStatusBar: Boolean = false,
+    val portraitHideSystemBarsWithControls: Boolean = false,
     val sleepTimer: SleepTimerUiState = SleepTimerUiState(),
     val sleepTimerPauseToken: Int = 0,
     val playerNotice: String? = null,
@@ -204,8 +204,8 @@ data class HongguoUiState(
     val sessionPlaybackSpeed: Float? = null,
     val playbackQuality: String = "",
     val forwardFrameMode: VideoFrameMode = VideoFrameMode.COMPLETE,
-    val reverseFrameMode: VideoFrameMode = VideoFrameMode.COMPLETE,
-    val ambientBackground: Boolean = false,
+    val reverseFrameMode: VideoFrameMode = VideoFrameMode.OPTIMIZED_CROP,
+    val ambientBackground: Boolean = true,
     val resumePlayWhenReady: Boolean = true,
     /** 弹幕 rendering preferences; the per-episode comments themselves live in the player layer. */
     val danmaku: DanmakuSettings = DanmakuSettings(),
@@ -258,14 +258,17 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         preloadRecommend = preferences.getBoolean("preload_recommend", true),
         autoPictureInPicture = preferences.getBoolean("auto_picture_in_picture", false),
         backgroundPlayback = preferences.getBoolean("background_playback", false),
-        portraitHideStatusBar = preferences.getBoolean("portrait_hide_status_bar", false),
+        portraitHideSystemBarsWithControls = preferences.getBoolean(
+            "portrait_hide_system_bars_with_controls",
+            preferences.getBoolean("portrait_hide_status_bar", false),
+        ),
         sleepTimer = SleepTimerUiState(
             finishCurrentEpisodeAfterCountdown = preferences.getBoolean("sleep_timer_finish_episode", true),
         ),
         playbackQuality = preferences.getString("playback_quality", "").orEmpty().takeIf { it in PlaybackQualities } ?: "",
-        forwardFrameMode = initialFrameMode("player_forward_frame"),
-        reverseFrameMode = initialFrameMode("player_reverse_frame"),
-        ambientBackground = preferences.getBoolean("player_ambient_bg", false),
+        forwardFrameMode = initialFrameMode("player_forward_frame", VideoFrameMode.COMPLETE),
+        reverseFrameMode = initialFrameMode("player_reverse_frame", VideoFrameMode.OPTIMIZED_CROP),
+        ambientBackground = preferences.getBoolean("player_ambient_bg", true),
         playbackSpeed = runCatching { normalizedPlaybackSpeed(preferences.getFloat("playback_speed", 1f)) }
             .getOrNull() ?: 1f,
         danmaku = DanmakuSettings(
@@ -353,6 +356,26 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     private var pendingLibrary: LibraryEntry? = null
     private var pendingAutoPlay = false
     private var detailHistoryOwner: String? = null
+    /** One-level detail return target: navigating from A to B keeps A, while B to C still keeps A. */
+    private data class DetailReturnSnapshot(
+        val card: DramaCard,
+        val detail: DramaDetail,
+        val seasons: List<RelatedWork>,
+        val related: List<RelatedWork>,
+        val relatedBook: BookInfo?,
+        val relatedLoaded: Boolean,
+        val relatedError: String?,
+        val relatedRequested: Boolean,
+        val reviewFirstPage: SeriesReviewPage?,
+        val episodePosition: Int,
+        val resumePositionMs: Long,
+        val resumePlayWhenReady: Boolean,
+        val detailReturnsToPlayer: Boolean,
+        val playerReturnsToDetail: Boolean,
+        val offlinePlayback: Boolean,
+        val activeDownloadId: String?,
+    )
+    private var detailReturnSnapshot: DetailReturnSnapshot? = null
     private data class AccountPlayback(
         val entry: LibraryEntry,
         val historyOwner: String?,
@@ -1420,9 +1443,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         showPlayerNotice(if (enabled) "已开启后台播放（息屏/切后台继续听剧）" else "已关闭后台播放")
     }
 
-    fun setPortraitHideStatusBar(enabled: Boolean) {
-        preferences.edit { putBoolean("portrait_hide_status_bar", enabled) }
-        mutableState.update { it.copy(portraitHideStatusBar = enabled) }
+    fun setPortraitHideSystemBarsWithControls(enabled: Boolean) {
+        preferences.edit { putBoolean("portrait_hide_system_bars_with_controls", enabled) }
+        mutableState.update { it.copy(portraitHideSystemBarsWithControls = enabled) }
     }
 
     fun reportPlayerPlaying(playing: Boolean) {
@@ -1653,10 +1676,11 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     }
     fun consumeThemeHint() = mutableState.update { it.copy(themeHint = null) }
 
-    private fun initialFrameMode(preferenceKey: String): VideoFrameMode {
+    private fun initialFrameMode(preferenceKey: String, default: VideoFrameMode): VideoFrameMode {
         preferences.getString(preferenceKey, null)?.let { return VideoFrameMode.fromKey(it) }
         val legacy = preferences.getString("player_aspect_mode", null)
-        return if (legacy == "zoom" || legacy == "fill") VideoFrameMode.OPTIMIZED_CROP else VideoFrameMode.COMPLETE
+        if (legacy == "zoom" || legacy == "fill") return VideoFrameMode.OPTIMIZED_CROP
+        return default
     }
 
     fun setForwardFrameMode(mode: VideoFrameMode) {
@@ -1810,6 +1834,7 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         mutableState.update { it.copy(suggestions = emptyList()) }
         cancelSearch()
         cancelDetailAndMedia()
+        detailReturnSnapshot = null
         val nextHistory = recordSearchHistory(state.value.searchHistory, query)
         saveSearchHistory(preferences, nextHistory)
         val version = ++searchVersion
@@ -2156,6 +2181,37 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         fromImmersiveFeed: Boolean = false,
         immersiveMedia: ImmersivePlaybackMedia? = null,
     ) {
+        val before = state.value
+        val snapshot = detailReturnSnapshot
+        // Clicking the original drama from a child returns to it directly, without creating a loop.
+        if (snapshot != null && before.selectedCard?.id != snapshot.card.id && card.id == snapshot.card.id) {
+            detailReturnSnapshot = null
+            restoreDetailSnapshot(snapshot)
+            return
+        }
+        // Keep only the first detail page as the return target; deeper chains replace the current child.
+        if (snapshot == null && !before.playerOpen && before.selectedCard != null && before.detail != null &&
+            before.detail.id == before.selectedCard.id && before.detail.id != card.id) {
+            detailReturnSnapshot = DetailReturnSnapshot(
+                card = before.selectedCard,
+                detail = before.detail,
+                seasons = before.seasons,
+                related = before.related,
+                relatedBook = before.relatedBook,
+                relatedLoaded = before.relatedLoaded,
+                relatedError = before.relatedError,
+                relatedRequested = before.relatedLoading || before.relatedLoaded ||
+                    before.related.isNotEmpty() || before.relatedBook != null || before.relatedError != null,
+                reviewFirstPage = before.reviewFirstPage,
+                episodePosition = before.episodePosition,
+                resumePositionMs = before.resumePositionMs,
+                resumePlayWhenReady = before.resumePlayWhenReady,
+                detailReturnsToPlayer = before.detailReturnsToPlayer,
+                playerReturnsToDetail = before.playerReturnsToDetail,
+                offlinePlayback = before.offlinePlayback,
+                activeDownloadId = before.activeDownloadId,
+            )
+        }
         val historyOwner = accounts.state.value.profile?.id
         detailHistoryOwner = historyOwner
         pendingLibrary = resume
@@ -2454,9 +2510,72 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         mutableState.update { it.copy(playerOpen = false, detailReturnsToPlayer = true) }
     }
 
-    /** 返回 on a detail page: back to the player it was opened from, otherwise back to the list behind it. */
+    /** The single saved parent detail whose UI state must stay alive while a child detail is shown. */
+    internal fun detailReturnCardId(): String? = detailReturnSnapshot?.card?.id
+
+    /** 返回 on a detail page: player first, then one saved previous drama, otherwise back to the list. */
     fun closeDetail() {
-        if (state.value.detailReturnsToPlayer && state.value.detail != null) openPlayer() else backToSearch()
+        val current = state.value
+        if (current.detailReturnsToPlayer && current.detail != null) {
+            openPlayer()
+            return
+        }
+        val snapshot = detailReturnSnapshot
+        if (snapshot != null && current.selectedCard?.id != snapshot.card.id) {
+            detailReturnSnapshot = null
+            restoreDetailSnapshot(snapshot)
+            return
+        }
+        detailReturnSnapshot = null
+        backToSearch()
+    }
+
+    private fun restoreDetailSnapshot(snapshot: DetailReturnSnapshot) {
+        val historyOwner = accounts.state.value.profile?.id
+        detailHistoryOwner = historyOwner
+        pendingLibrary = null
+        pendingAutoPlay = false
+        cancelDetailAndMedia()
+        val version = ++detailVersion
+        mutableState.update {
+            it.copy(
+                selectedCard = snapshot.card,
+                detail = snapshot.detail,
+                loadingDetail = false,
+                detailError = null,
+                seasons = snapshot.seasons,
+                related = snapshot.related,
+                relatedBook = snapshot.relatedBook,
+                relatedLoading = false,
+                relatedLoaded = snapshot.relatedLoaded,
+                relatedError = snapshot.relatedError,
+                reviewFirstPage = snapshot.reviewFirstPage,
+                offlinePlayback = snapshot.offlinePlayback,
+                activeDownloadId = snapshot.activeDownloadId,
+                video = null,
+                queuedNextVideo = null,
+                preparing = false,
+                preparationStage = "",
+                playbackError = null,
+                episodePosition = snapshot.episodePosition,
+                playbackStatus = "",
+                firstFrameRendered = false,
+                resumePositionMs = snapshot.resumePositionMs,
+                resumePlayWhenReady = snapshot.resumePlayWhenReady,
+                playerOpen = false,
+                detailReturnsToPlayer = snapshot.detailReturnsToPlayer,
+                playerReturnsToDetail = snapshot.playerReturnsToDetail,
+                lastTransitionAutomatic = false,
+                sessionPlaybackSpeed = null,
+            )
+        }
+        if (snapshot.detail.multiSeason && snapshot.seasons.isEmpty()) {
+            loadSeasons(snapshot.detail, version)
+        }
+        if (snapshot.relatedRequested && !snapshot.relatedLoaded && snapshot.relatedError == null &&
+            snapshot.related.isEmpty() && snapshot.relatedBook == null) {
+            loadDetailRelated(snapshot.detail.id)
+        }
     }
 
     fun closePlayer() {
@@ -2480,6 +2599,7 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         if (exitToOrigin) {
             pendingLibrary = null
             pendingAutoPlay = false
+            detailReturnSnapshot = null
             ++detailVersion
             detailJob?.cancel()
             relatedJob?.cancel()
@@ -2914,6 +3034,7 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         flushPendingPlaybackPosition()
         pendingLibrary = null
         pendingAutoPlay = false
+        detailReturnSnapshot = null
         cancelDetailAndMedia()
         mutableState.update { it.copy(selectedCard = null, detail = null, loadingDetail = false, detailError = null,
             seasons = emptyList(), related = emptyList(), relatedBook = null,
