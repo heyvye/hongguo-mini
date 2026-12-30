@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heyvye.hgmini.account.AccountViewModel
 import com.heyvye.hgmini.account.protocol.RelatedWork
 import com.heyvye.hgmini.account.protocol.RelatedWorks
+import com.heyvye.hgmini.account.protocol.groupRelatedWorks
 import java.util.Locale
 
 internal fun RelatedWork.toCard() = DramaCard(series.id, series.title, series.cover, episodeCount, series.description)
@@ -66,8 +67,14 @@ internal fun RelatedWorksSection(
 ) {
     val detail = state.detail ?: return
     if (!detail.hasBookHint) return
-    val sameIp = remember(state.related) { state.related.filter { RelatedWorks.isSameIp(it) } }
-    val hasContent = state.relatedError != null || !state.relatedLoaded || sameIp.isNotEmpty() || state.relatedBook != null
+    val relatedGroups = remember(state.related, detail.id, detail.relatedAlbumId) {
+        groupRelatedWorks(
+            state.related.filter { RelatedWorks.isSameIp(it) },
+            detail.id,
+            detail.relatedAlbumId,
+        )
+    }
+    val hasContent = state.relatedError != null || !state.relatedLoaded || relatedGroups.isNotEmpty() || state.relatedBook != null
     if (!hasContent) return
 
     val cardId = state.selectedCard?.id ?: detail.id
@@ -127,7 +134,7 @@ internal fun RelatedWorksSection(
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentInk)
                     Text("正在读取相关作品…", color = Muted, fontSize = 13.sp)
                 }
-                state.relatedError != null && sameIp.isEmpty() && state.relatedBook == null -> Row(
+                state.relatedError != null && relatedGroups.isEmpty() && state.relatedBook == null -> Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -136,7 +143,7 @@ internal fun RelatedWorksSection(
                         Text("重试", color = AccentInk, fontSize = 13.sp)
                     }
                 }
-                state.relatedBook == null && sameIp.isEmpty() -> Text(
+                state.relatedBook == null && relatedGroups.isEmpty() -> Text(
                     text = "暂无同IP剧集",
                     modifier = Modifier.padding(horizontal = horizontalPadding.dp),
                     color = Muted,
@@ -153,7 +160,9 @@ internal fun RelatedWorksSection(
                                 BookRailCard(book) { bookDialog = true }
                             }
                         }
-                        items(sameIp, key = { it.series.id }) { work ->
+                        items(relatedGroups, key = { it.work.series.id }) { group ->
+                            val work = group.work
+                            val seasonCount = group.seasonCount
                             val reservedCard = account.reservationCard(work.series.id)
                             val action = account.reservationAction(work.series.id, reservedCard, session, owner, local.ready)
                             val reserved = action.reserved
@@ -272,7 +281,16 @@ internal fun RelatedWorksSection(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (work.upcoming) {
+                                if (seasonCount > 1) {
+                                    Text(
+                                        text = "共 $seasonCount 季",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("related_seasons_${work.series.id}"),
+                                    )
+                                } else if (work.upcoming) {
                                     Text(
                                         text = action.sourceLabel?.let { "$it · " }.orEmpty() + work.releaseText.ifEmpty { "待上线" },
                                         color = AccentInk,

@@ -13,7 +13,8 @@ internal fun dramaCalendarId(value: String): Long? = value.toLongOrNull()?.takeI
 
 data class RelatedWork(val series: Series, val season: String, val upcoming: Boolean,
     val seasonNumber: Int = 0, val episodeCount: Int = 0,
-    val releaseText: String = "", val reservationOrigin: ReservationOrigin = ReservationOrigin.DEFAULT)
+    val releaseText: String = "", val reservationOrigin: ReservationOrigin = ReservationOrigin.DEFAULT,
+    val albumId: String = "")
 
 class AccountProtocolException(message: String, val errorCode: Int? = null, val requiresLogin: Boolean = false,
     val verificationStage: AccountVerificationStage? = null, val diagnostic: String? = null,

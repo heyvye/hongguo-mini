@@ -492,7 +492,8 @@ class DramaRepository {
             works += RelatedWork(
                 Series(sid, title, row.optString("cover"),
                     "", if (upcoming) "待上线" else if (episodes > 0) "全 $episodes 集" else ""),
-                season, upcoming, seasonNumber, episodes)
+                season, upcoming, seasonNumber, episodes,
+                albumId = row.optString("albumId").trim())
         }
         works.distinctBy { it.series.id }.take(30)
     }

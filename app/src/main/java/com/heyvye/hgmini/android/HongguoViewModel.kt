@@ -4,6 +4,7 @@ import com.heyvye.hgmini.account.protocol.RankBoard
 import com.heyvye.hgmini.account.protocol.RankEntry
 import com.heyvye.hgmini.account.protocol.RelatedWork
 import com.heyvye.hgmini.account.protocol.RelatedWorks
+import com.heyvye.hgmini.account.protocol.groupProducerWorks
 import android.app.Application
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -2087,7 +2088,8 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     }
 
     /** 出品方作品按红果号实时查询；仅在详情页展开该出品方时调用。 */
-    internal suspend fun loadCreatorWorks(userId: String): List<DramaCard> = repository.userWorks(userId)
+    internal suspend fun loadCreatorWorks(userId: String): List<DramaCard> =
+        groupProducerWorks(repository.userWorks(userId))
 
     /** A library picker owns its results independently of the playing drama. Dates can arrive later. */
     internal suspend fun collectRelatedWorks(seriesId: String, update: (List<RelatedWork>) -> Unit) {
