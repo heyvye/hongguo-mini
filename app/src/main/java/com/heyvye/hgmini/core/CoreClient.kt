@@ -62,6 +62,12 @@ object CoreClient {
     fun callBlocking(action: String, params: JSONObject = JSONObject()): JSONObject =
         runBlocking { call(action, params) }
 
+    /** 关闭 Core 并删除匿名设备身份文件；随后必须重启应用进程。 */
+    suspend fun resetDeviceIdentity(context: Context) = withContext(Dispatchers.IO) {
+        ready.await()
+        CoreBridge.resetDeviceIdentity(context.applicationContext)
+    }
+
     fun version(): String = runCatching { CoreBridge.version() }.getOrDefault("")
     fun mediaBaseUrl(): String = runCatching { CoreBridge.mediaBaseUrl() }.getOrDefault("")
     fun isHotLoaded(): Boolean = runCatching { ink.pengfei.lvguo.core.CoreLoader.isLoadedFromHot() }.getOrDefault(false)

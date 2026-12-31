@@ -355,6 +355,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
     val showQuality = popup == PlayerPopup.QUALITY
     val showDanmaku = popup == PlayerPopup.DANMAKU
     var showComments by rememberSaveable(detail.id) { mutableStateOf(false) }
+    var showPinchHint by rememberSaveable { mutableStateOf(false) }
     val dismissComments = { showComments = false }
     var showMore by rememberSaveable(detail.id) { mutableStateOf(false) }
     var showDownloadPicker by rememberSaveable(detail.id) { mutableStateOf(false) }
@@ -472,13 +473,37 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
     // and persisting the same setting shown in the player sheet.
     val pinchForward = framingVideoWidth > 0 && framingVideoHeight > 0 &&
         (framingVideoWidth == framingVideoHeight || (framingVideoWidth > framingVideoHeight) == landscape)
-    val pinchFrameMode: (VideoFrameMode) -> Unit = { target ->
-        if (framingVideoWidth > 0 && framingVideoHeight > 0) {
-            val current = if (pinchForward) state.forwardFrameMode else state.reverseFrameMode
-            if (target != current) {
-                if (pinchForward) model.setForwardFrameMode(target) else model.setReverseFrameMode(target)
+    val frameModeScope = rememberCoroutineScope()
+    var frameTransitionFrom by remember { mutableStateOf<VideoFrameMode?>(null) }
+    var frameTransitionProgress by remember { mutableFloatStateOf(1f) }
+    var frameTransitionJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(pinchForward) {
+        frameTransitionJob?.cancel()
+        frameTransitionJob = null
+        frameTransitionFrom = null
+        frameTransitionProgress = 1f
+    }
+    val changeFrameMode: (Boolean, VideoFrameMode) -> Unit = { forward, target ->
+        val current = if (forward) state.forwardFrameMode else state.reverseFrameMode
+        if (target != current) {
+            if (framingVideoWidth > 0 && framingVideoHeight > 0 && forward == pinchForward) {
+                frameTransitionJob?.cancel()
+                frameTransitionFrom = current
+                frameTransitionProgress = 0f
+                frameTransitionJob = frameModeScope.launch {
+                    animate(0f, 1f, animationSpec = tween(240, easing = FastOutSlowInEasing)) { value, _ ->
+                        frameTransitionProgress = value
+                    }
+                    frameTransitionFrom = null
+                    frameTransitionProgress = 1f
+                }
             }
+            if (forward) model.setForwardFrameMode(target) else model.setReverseFrameMode(target)
         }
+    }
+    val pinchFrameMode: (VideoFrameMode) -> Unit = { target ->
+        showPinchHint = false
+        changeFrameMode(pinchForward, target)
     }
     val currentPinchFrameMode by rememberUpdatedState(pinchFrameMode)
     val toggleSpeedLock: () -> Boolean = {
@@ -719,6 +744,23 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
     )
     // Snap opaque on the same composition that hides an old episode frame; only fade out over time.
     val coverAlpha = if (showBlackCover) 1f else pictureCover.value
+    val pinchHintEligible = active && !inPip && !sheetOpen && !touchLocked && !cleanScreen &&
+        activeVideo != null && playback.player != null && frameReady && !failed &&
+        framingVideoWidth > 0 && framingVideoHeight > 0
+    LaunchedEffect(pinchHintEligible) {
+        if (!pinchHintEligible) {
+            if (showPinchHint) showPinchHint = false
+            return@LaunchedEffect
+        }
+        if (showPinchHint || !model.playerPinchHintPending()) return@LaunchedEffect
+        delay(700L)
+        if (model.consumePlayerPinchHint()) showPinchHint = true
+    }
+    LaunchedEffect(showPinchHint) {
+        if (!showPinchHint) return@LaunchedEffect
+        delay(3_200L)
+        showPinchHint = false
+    }
     // Pin the picture to the visible page for the frame before scrollToPage catches up.
     val videoPage = if (dragging) selected else pager.currentPage
     val view = LocalView.current
@@ -908,7 +950,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                 sendComment = { text -> model.sendEpisodeComment(detail.id, episode.id, text, expectedOwner = owner) },
             )
         },
-    ) { resizingForComments ->
+    ) { resizingForComments, commentsProgress ->
         // One persistent surface across the drama; moves with the active page during manual drags and stays
         // completely untouched during automatic sequential连播.
         if (playback.player != null) {
@@ -926,17 +968,59 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                 val viewportHeight = constraints.maxHeight
                 val framing = remember(
                     viewportWidth, viewportHeight, framingVideoWidth, framingVideoHeight,
-                    state.forwardFrameMode, state.reverseFrameMode, inPip, resizingForComments,
+                    state.forwardFrameMode, state.reverseFrameMode, inPip,
+                    resizingForComments, commentsProgress,
+                    frameTransitionFrom, frameTransitionProgress,
                 ) {
-                    resolvePlayerFraming(
+                    val target = resolvePlayerFraming(
                         viewportWidth = viewportWidth,
                         viewportHeight = viewportHeight,
                         videoWidth = framingVideoWidth,
                         videoHeight = framingVideoHeight,
                         forwardMode = state.forwardFrameMode,
                         reverseMode = state.reverseFrameMode,
-                        forceComplete = inPip || resizingForComments,
+                        forceComplete = inPip,
                     )
+                    val modeFraming = frameTransitionFrom?.let { previous ->
+                        val from = resolvePlayerFraming(
+                            viewportWidth = viewportWidth,
+                            viewportHeight = viewportHeight,
+                            videoWidth = framingVideoWidth,
+                            videoHeight = framingVideoHeight,
+                            forwardMode = if (pinchForward) previous else state.forwardFrameMode,
+                            reverseMode = if (pinchForward) state.reverseFrameMode else previous,
+                            forceComplete = inPip,
+                        )
+                        interpolatePlayerFraming(
+                            from = from,
+                            to = target,
+                            fraction = frameTransitionProgress,
+                            viewportWidth = viewportWidth,
+                            viewportHeight = viewportHeight,
+                            videoWidth = framingVideoWidth,
+                            videoHeight = framingVideoHeight,
+                        )
+                    } ?: target
+                    if (resizingForComments && !inPip) {
+                        val complete = resolvePlayerFraming(
+                            viewportWidth = viewportWidth,
+                            viewportHeight = viewportHeight,
+                            videoWidth = framingVideoWidth,
+                            videoHeight = framingVideoHeight,
+                            forwardMode = state.forwardFrameMode,
+                            reverseMode = state.reverseFrameMode,
+                            forceComplete = true,
+                        )
+                        interpolatePlayerFraming(
+                            from = modeFraming,
+                            to = complete,
+                            fraction = commentsProgress,
+                            viewportWidth = viewportWidth,
+                            viewportHeight = viewportHeight,
+                            videoWidth = framingVideoWidth,
+                            videoHeight = framingVideoHeight,
+                        )
+                    } else modeFraming
                 }
                 if (sharedSurface && active && !shouldTrackViewport) {
                     SideEffect { surfaceHandoff.updateSurfaceViewport(playback.player, null, framing) }
@@ -969,7 +1053,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
             modifier = if (landscapeInteraction) Modifier.testTag("player_toggle") else Modifier,
             available = landscapeInteraction,
             enabled = active && !sheetOpen && !inPip,
-            onTap = { cleanScreen = !cleanScreen },
+            onTap = { if (showPinchHint) showPinchHint = false else cleanScreen = !cleanScreen },
             onDoubleTap = { togglePlaybackFromVideo() },
             onHoldSpeedChange = { holding -> doubleSpeedHeld = holding && playback.isPlaying && !sheetOpen },
             onHoldSwipeDown = toggleSpeedLock,
@@ -1033,7 +1117,7 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                         }
                         // Normal portrait swipes belong to the pager. Hold first to scrub the picture.
                         if (!landscape && !showComments && !touchLocked) PlayerInteractionLayer(modifier = Modifier.fillMaxSize().testTag("player_toggle"),
-                            enabled = !sheetOpen && !inPip, onTap = { cleanScreen = !cleanScreen },
+                            enabled = !sheetOpen && !inPip, onTap = { if (showPinchHint) showPinchHint = false else cleanScreen = !cleanScreen },
                             onDoubleTap = { togglePlaybackFromVideo() },
                             onHoldSpeedChange = { holding ->
                                 // Holding a paused video must not resume it or change the saved speed.
@@ -1162,6 +1246,14 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                         .testTag("player_notice"),
                 )
             }
+        }
+        AnimatedVisibility(
+            visible = showPinchHint && !inPip && !resizingForComments,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(360)),
+        ) {
+            PlayerPinchHint(Modifier.testTag("player_pinch_hint"))
         }
 
         if (!touchLocked) AnimatedVisibility(!chromeHidden && (!landscape || popup == null),
@@ -1417,8 +1509,8 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                 isPortrait = false,
                 subview = moreSubview,
                 onSubviewChange = { moreSubview = it },
-                onSelectForwardFrameMode = model::setForwardFrameMode,
-                onSelectReverseFrameMode = model::setReverseFrameMode,
+                onSelectForwardFrameMode = { target -> changeFrameMode(true, target) },
+                onSelectReverseFrameMode = { target -> changeFrameMode(false, target) },
                 onToggleAmbientBackground = { model.setAmbientBackground(!state.ambientBackground) },
                 onSelectQuality = applyQualitySelection,
                 onSelectSpeed = model::setPlaybackSpeed,
@@ -1552,8 +1644,8 @@ private fun EpisodePager(state: HongguoUiState, model: HongguoViewModel, detail:
                     },
                     subview = moreSubview,
                     onSubviewChange = { moreSubview = it },
-                    onSelectForwardFrameMode = model::setForwardFrameMode,
-                    onSelectReverseFrameMode = model::setReverseFrameMode,
+                    onSelectForwardFrameMode = { target -> changeFrameMode(true, target) },
+                    onSelectReverseFrameMode = { target -> changeFrameMode(false, target) },
                     onToggleAmbientBackground = { model.setAmbientBackground(!state.ambientBackground) },
                     onSelectQuality = applyQualitySelection,
                     onSelectSpeed = model::setPlaybackSpeed,
@@ -1723,7 +1815,7 @@ private fun EpisodePlayerLayout(
     onDismissComments: () -> Unit,
     modifier: Modifier,
     drawer: @Composable (Modifier) -> Unit,
-    playback: @Composable BoxScope.(resizingForComments: Boolean) -> Unit,
+    playback: @Composable BoxScope.(resizingForComments: Boolean, commentsProgress: Float) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().then(if (transparentVideoStage) Modifier else Modifier.background(Color.Black)).imePadding()
         .clipToBounds().semantics { testTagsAsResourceId = true }) {
@@ -1737,7 +1829,7 @@ private fun EpisodePlayerLayout(
         val layout = episodeCommentsLayout(landscape, drawerFraction)
         // Change only the modifiers on rotation so both the PlayerView and the draft survive.
         Box(layout.video.then(modifier)) {
-            playback(resizingForComments)
+            playback(resizingForComments, drawerFraction)
             if (resizingForComments) {
                 Box(Modifier.matchParentSize().testTag("player_comment_video")
                     .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onDismissComments)

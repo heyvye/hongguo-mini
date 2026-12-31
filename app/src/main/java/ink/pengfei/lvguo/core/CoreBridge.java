@@ -6,6 +6,7 @@ import android.util.Log;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
 
 /**
@@ -122,6 +123,37 @@ public final class CoreBridge {
         } catch (Throwable e) {
             Log.w(TAG, "action=" + action + " failed: " + e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 重置匿名设备身份：关闭当前 Core 实例并删除设备注册文件，下次初始化时重新注册。
+     * 不删除账号会话、收藏、历史、下载与缓存；调用方需随后重启应用进程。
+     */
+    public static synchronized void resetDeviceIdentity(Context ctx) throws IOException {
+        Context app = ctx.getApplicationContext();
+        try {
+            nativeShutdown();
+        } catch (Throwable ignored) {}
+        initialized = false;
+        version = "";
+        target = "";
+        mediaBaseUrl = "";
+
+        File dir = app.getFilesDir();
+        String failed = null;
+        for (String name : new String[]{"device.json", "playback_identity.json"}) {
+            File file = new File(dir, name);
+            if (file.exists() && !file.delete() && file.exists()) {
+                failed = name;
+                break;
+            }
+        }
+        if (failed != null) {
+            try {
+                init(app);
+            } catch (Throwable ignored) {}
+            throw new IOException("无法删除设备身份文件：" + failed);
         }
     }
 

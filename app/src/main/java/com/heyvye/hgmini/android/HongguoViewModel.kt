@@ -1704,6 +1704,14 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         mutableState.update { it.copy(ambientBackground = enabled) }
     }
 
+    fun playerPinchHintPending(): Boolean = !preferences.getBoolean("player_pinch_hint_shown", false)
+
+    fun consumePlayerPinchHint(): Boolean {
+        if (preferences.getBoolean("player_pinch_hint_shown", false)) return false
+        preferences.edit { putBoolean("player_pinch_hint_shown", true) }
+        return true
+    }
+
     fun setPlaybackSpeed(speed: Float) {
         val selected = normalizedPlaybackSpeed(speed) ?: return
         preferences.edit { putFloat("playback_speed", selected) }

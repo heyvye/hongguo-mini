@@ -88,6 +88,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.heyvye.hgmini.account.AccountSection
 import com.heyvye.hgmini.account.AccountState
+import com.heyvye.hgmini.core.CoreClient
 import com.heyvye.hgmini.core.CoreUpdateViewModel
 import ink.pengfei.lvguo.core.CoreUpdateManager
 import kotlinx.coroutines.launch
@@ -1423,10 +1424,32 @@ internal fun StorageSettingsScreen(
     var loading by remember { mutableStateOf(true) }
     var clearing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var resettingIdentity by remember { mutableStateOf(false) }
+    var identityError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         snapshot = CacheStorage.measure(context)
         loading = false
+    }
+
+    fun resetDeviceIdentity() {
+        if (resettingIdentity || clearing) return
+        val activity = context.findActivity()
+        if (activity == null) {
+            identityError = "无法重启应用，请稍后重试"
+            return
+        }
+        resettingIdentity = true
+        identityError = null
+        scope.launch {
+            val result = runCatching { CoreClient.resetDeviceIdentity(context) }
+            if (result.isSuccess) {
+                CoreUpdateManager.restart(activity)
+            } else {
+                identityError = result.exceptionOrNull()?.message ?: "重置设备身份失败"
+                resettingIdentity = false
+            }
+        }
     }
 
     fun clearSingle(category: CacheCategory, label: String) {
@@ -1694,6 +1717,90 @@ internal fun StorageSettingsScreen(
         }
         val stats by model.watchStats.state.collectAsStateWithLifecycle()
         ClearWatchStatsRow(enabled = stats.dayMillis.isNotEmpty()) { model.watchTimeTracker.clear() }
+        ResetDeviceIdentityRow(
+            enabled = !clearing && !resettingIdentity,
+            resetting = resettingIdentity,
+            onReset = ::resetDeviceIdentity,
+        )
+        identityError?.let { message ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = StatusWarnSoft,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = message,
+                    color = StatusWarn,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetDeviceIdentityRow(
+    enabled: Boolean,
+    resetting: Boolean,
+    onReset: () -> Unit,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        shape = shape, color = CardSurface,
+        modifier = Modifier.fillMaxWidth().border(1.dp, Line, shape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("storage_reset_device_identity")
+                .clickable(enabled = enabled, role = Role.Button) { confirming = true }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                AppIcons.Refresh,
+                null,
+                Modifier.size(19.dp),
+                tint = if (enabled) AccentInk else Muted,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "重置设备身份",
+                    color = if (enabled) AccentInk else Muted,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (resetting) "正在重置并重启…" else "重新注册匿名设备身份，用于创作者信息显示异常时尝试恢复",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (resetting) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Muted)
+            }
+        }
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("重置设备身份？") },
+            text = {
+                Text("将关闭并重新注册本机匿名设备身份，随后重启应用。登录状态、收藏、观看记录、缓存与设置均不受影响。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirming = false; onReset() },
+                    modifier = Modifier.testTag("confirm_reset_device_identity"),
+                ) { Text("重置并重启") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+        )
     }
 }
 

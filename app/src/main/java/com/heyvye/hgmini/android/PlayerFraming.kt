@@ -1,7 +1,9 @@
 package com.heyvye.hgmini
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntRect
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -149,6 +151,76 @@ private fun reverseCrop(width: Int, height: Int, videoWidth: Int, videoHeight: I
             picture, forward = false, letterboxed = letterboxed, customLayout = true)
     }
     return null
+}
+
+/**
+ * Blends two framings of the same video and viewport by [fraction]. Both endpoints are reduced to the
+ * rectangle where the video is actually drawn (crop window, zoom cover or fitted picture), so the
+ * transition stays one continuous clipped layout instead of switching resize modes mid-animation.
+ */
+internal fun interpolatePlayerFraming(
+    from: PlayerFraming,
+    to: PlayerFraming,
+    fraction: Float,
+    viewportWidth: Int,
+    viewportHeight: Int,
+    videoWidth: Int,
+    videoHeight: Int,
+): PlayerFraming {
+    val progress = fraction.coerceIn(0f, 1f)
+    if (progress <= 0f || viewportWidth <= 0 || viewportHeight <= 0) return from
+    val start = framingRenderRect(from, videoWidth, videoHeight)
+    val end = framingRenderRect(to, videoWidth, videoHeight)
+    if (abs(start.left - end.left) < 0.5f && abs(start.top - end.top) < 0.5f &&
+        abs(start.right - end.right) < 0.5f && abs(start.bottom - end.bottom) < 0.5f
+    ) {
+        return if (progress >= 1f) to else from
+    }
+    val left = (start.left + (end.left - start.left) * progress).roundToInt()
+    val top = (start.top + (end.top - start.top) * progress).roundToInt()
+    val right = (start.right + (end.right - start.right) * progress).roundToInt()
+    val bottom = (start.bottom + (end.bottom - start.bottom) * progress).roundToInt()
+    val width = (right - left).coerceAtLeast(1)
+    val height = (bottom - top).coerceAtLeast(1)
+    val picture = clipRect(left, top, width, height, viewportWidth, viewportHeight)
+    val letterboxed = picture.left > 0 || picture.top > 0 || picture.right < viewportWidth || picture.bottom < viewportHeight
+    return PlayerFraming(
+        viewportWidth = viewportWidth,
+        viewportHeight = viewportHeight,
+        viewWidth = width,
+        viewHeight = height,
+        offsetX = left,
+        offsetY = top,
+        resizeMode = PlayerAspectMode.FIT,
+        picture = picture,
+        forward = to.forward,
+        letterboxed = letterboxed,
+        customLayout = true,
+    )
+}
+
+private fun framingRenderRect(framing: PlayerFraming, videoWidth: Int, videoHeight: Int): Rect {
+    if (framing.customLayout) {
+        return Rect(
+            framing.offsetX.toFloat(),
+            framing.offsetY.toFloat(),
+            (framing.offsetX + framing.viewWidth).toFloat(),
+            (framing.offsetY + framing.viewHeight).toFloat(),
+        )
+    }
+    if (framing.resizeMode == PlayerAspectMode.ZOOM && videoWidth > 0 && videoHeight > 0) {
+        val scale = max(
+            framing.viewportWidth.toDouble() / videoWidth,
+            framing.viewportHeight.toDouble() / videoHeight,
+        )
+        val width = videoWidth * scale
+        val height = videoHeight * scale
+        val left = (framing.viewportWidth - width) / 2.0
+        val top = (framing.viewportHeight - height) / 2.0
+        return Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
+    }
+    val picture = framing.picture
+    return Rect(picture.left.toFloat(), picture.top.toFloat(), picture.right.toFloat(), picture.bottom.toFloat())
 }
 
 private fun clipRect(left: Int, top: Int, width: Int, height: Int, boundsWidth: Int, boundsHeight: Int): IntRect =
