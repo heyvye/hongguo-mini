@@ -273,7 +273,7 @@ internal fun DramaTopThreePodium(topThree: List<RankEntry>, onOpen: (RankEntry) 
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
