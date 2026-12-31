@@ -58,10 +58,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -1881,59 +1879,9 @@ private fun DramaInfo(detail: DramaDetail, selected: Int, modifier: Modifier = M
     }
 }
 
-private const val PlayerEpisodeRangeSize = 30
-
-/** Jump within the continuous grid without changing the playing episode. */
-@Composable
-private fun PlayerEpisodeRanges(episodes: List<Episode>, selected: Int, grid: LazyGridState) {
-    val scope = rememberCoroutineScope()
-    val tabs = rememberLazyListState(initialFirstVisibleItemIndex = selected / PlayerEpisodeRangeSize)
-    var target by remember(grid) { mutableIntStateOf(selected) }
-    val activeRange by remember(grid, episodes.size) {
-        derivedStateOf {
-            val first = grid.firstVisibleItemIndex
-            // A short final range cannot always scroll to the top. Keep an explicit jump highlighted there.
-            val anchor = when {
-                grid.canScrollForward -> first
-                target >= first -> target
-                else -> episodes.lastIndex
-            }
-            anchor / PlayerEpisodeRangeSize
-        }
-    }
-    LaunchedEffect(activeRange) {
-        val layout = tabs.layoutInfo
-        if (layout.visibleItemsInfo.none {
-                it.index == activeRange && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
-            }) tabs.scrollToItem(activeRange)
-    }
-    LazyRow(Modifier.fillMaxWidth().testTag("player_episode_ranges"), state = tabs,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(episodes.lastIndex / PlayerEpisodeRangeSize + 1) { range ->
-            val start = range * PlayerEpisodeRangeSize
-            val end = minOf(start + PlayerEpisodeRangeSize - 1, episodes.lastIndex)
-            val active = range == activeRange
-            Box(
-                Modifier.testTag("player_episode_range_$range")
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) Orange else Color.Transparent)
-                    .quietSelectable(active) {
-                        target = start
-                        scope.launch { grid.scrollToItem(start) }
-                    }
-                    .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("${episodes[start].index}-${episodes[end].index}", color = Color.White.copy(alpha = if (active) 1f else .75f),
-                    fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-            }
-        }
-    }
-}
-
 /**
- * The episode grid, current episode highlighted and scrolled into view. The grid stops at [maxGridHeight], or without
- * one fills whatever height [modifier] gives the chooser.
+ * 选集弹窗：标题和“全 X 集 · 当前第 Y 集”固定在顶部，冻结线以下全部随网格滚动。
+ * 播放器不再按区间分段，手机每行 6 集、平板每行 10 集。
  */
 @Composable
 internal fun EpisodeChooser(detail: DramaDetail, selected: Int, modifier: Modifier = Modifier, maxGridHeight: Dp? = null,
@@ -1953,21 +1901,26 @@ internal fun EpisodeChooser(detail: DramaDetail, selected: Int, modifier: Modifi
             }
         }
         val cachedNote = if (downloadedEpisodeIds.isNotEmpty()) " · 已缓存 ${downloadedEpisodeIds.size} 集" else ""
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("${detail.episodeCountLabel()} · 当前第 ${detail.episodes[selected].index} 集$cachedNote",
-                color = Color.White.copy(alpha = .65f), fontSize = 12.sp)
-            if (detail.serializing == true && detail.updateFrequency.isNotBlank()) {
-                Text(detail.updateFrequency, color = Color.White.copy(alpha = .8f), fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Text("${detail.episodeCountLabel()} · 当前第 ${detail.episodes[selected].index} 集$cachedNote",
+            color = Color.White.copy(alpha = .65f), fontSize = 12.sp)
+        val tablet = isTabletLayout()
+        val episodeColumns = if (tablet) 10 else 6
+        val showFrequency = detail.serializing == true && detail.updateFrequency.isNotBlank()
+        val preludeItems = if (showFrequency) 2 else 1
+        val grid = key(detail.id, selected, episodeColumns, preludeItems) {
+            rememberLazyGridState(initialFirstVisibleItemIndex = preludeItems + (selected / episodeColumns) * episodeColumns)
         }
-        seasons()
-        val grid = key(detail.id, selected) { rememberLazyGridState(initialFirstVisibleItemIndex = (selected / 5) * 5) }
-        if (detail.episodes.size > PlayerEpisodeRangeSize) PlayerEpisodeRanges(detail.episodes, selected, grid)
-        LazyVerticalGrid(columns = GridCells.Fixed(5), state = grid,
+        LazyVerticalGrid(columns = GridCells.Fixed(episodeColumns), state = grid,
             modifier = (if (maxGridHeight != null) Modifier.heightIn(max = maxGridHeight) else Modifier.weight(1f, fill = false))
                 .fillMaxWidth().testTag("player_episode_list"),
             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (showFrequency) {
+                item(key = "player_episode_frequency", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(detail.updateFrequency, color = Color.White.copy(alpha = .8f), fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            item(key = "player_episode_seasons", span = { GridItemSpan(maxLineSpan) }) { seasons() }
             itemsIndexed(detail.episodes, key = { _, episode -> episode.id }) { index, episode ->
                 val isCached = episode.id in downloadedEpisodeIds
                 val newEpisode = following && newAfter != null && episode.index > newAfter

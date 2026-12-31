@@ -53,12 +53,9 @@ internal fun twoPaneLeftWidth(availableWidth: Dp): Dp {
     return if (desired > half) half else desired
 }
 
-/**
- * 详情页的左栏是封面、简介和主操作，不能压到 300dp；单独给它一个更宽的上限，
- * 让右侧选集栏拿走多出来的宽度。
- */
+/** 详情页横屏两栏按屏幕正中分割，左右各占一半（扣除中间 1dp 分隔线）。 */
 internal fun twoPaneDetailLeftWidth(availableWidth: Dp): Dp =
-    (availableWidth * 0.55f).coerceIn(360.dp, 560.dp)
+    ((availableWidth - 1.dp).coerceAtLeast(0.dp)) / 2f
 
 /**
  * 根据内容区宽度计算列数（内容区宽度应已扣除左右内边距）。

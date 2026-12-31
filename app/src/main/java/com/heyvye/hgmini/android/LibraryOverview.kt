@@ -33,7 +33,7 @@ internal data class OverviewItems(
     val favorites: List<LibraryEntry>,
 )
 
-/** Deduplicate only the previews. An unfinished episode keeps its place in the recent row. */
+/** 只对继续观看和追更动态做预览去重；最近收藏展示全部收藏，按收藏时间从新到旧排列。 */
 internal fun overviewItems(
     history: List<LibraryEntry>,
     following: List<FollowingEntry>,
@@ -51,7 +51,7 @@ internal fun overviewItems(
         }
     }.filter { used.add(it.card.id) }.take(columns).toList()
     val updates = following.asSequence().filter { it.newEpisodeCount > 0 && used.add(it.card.id) }.take(2).toList()
-    val saved = favorites.asSequence().map { it.entry }.filter { used.add(it.card.id) }.take(columns).toList()
+    val saved = favorites.sortedByDescending { it.entry.updatedAt }.map { it.entry }.take(columns)
     return OverviewItems(watching, updates, saved)
 }
 

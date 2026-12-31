@@ -210,8 +210,9 @@ internal fun CinemaDetailScreen(
         // During rotation the new window bounds can arrive before the orientation changes.
         // A portrait-height measurement would clamp both landscape scroll positions.
         val wide = isWideLayout() && maxWidth >= maxHeight
+        val tablet = isTabletLayout()
         val posterWidth = if (wide) (maxHeight * .26f).coerceIn(92.dp, 124.dp) else 120.dp
-        CinemaDetailContent(state, model, accountModel, rootTag, wide, posterWidth, maxWidth)
+        CinemaDetailContent(state, model, accountModel, rootTag, wide, tablet, posterWidth, maxWidth)
     }
 }
 
@@ -222,6 +223,7 @@ private fun CinemaDetailContent(
     accountModel: AccountViewModel,
     rootTag: String,
     wide: Boolean,
+    tablet: Boolean,
     posterWidth: Dp,
     pageWidth: Dp,
 ) {
@@ -313,7 +315,7 @@ private fun CinemaDetailContent(
                 detail = detail,
                 episodePosition = state.episodePosition,
                 newAfter = following?.baseline,
-                wide = wide,
+                tablet = tablet,
                 range = range,
                 reverseOrder = reverseOrder,
                 downloadedEpisodeIds = downloadedEpisodeIds,
@@ -956,14 +958,14 @@ private fun DetailSummary(
 }
 
 /**
- * 选集：范围 Tab、正序 / 倒序与网格。竖屏每段 30 集、每行 6 集；平板横屏每段 100 集、每行 10 集。
- * 两种布局共用这一份实现（避免复制两份选集网格）。
+ * 选集：范围 Tab、正序 / 倒序与网格。只按设备判断：手机每段 30 集、每行 6 集；
+ * 平板每段 100 集、每行 10 集，不随横竖屏变化。
  */
 private fun LazyListScope.detailEpisodes(
     detail: DramaDetail,
     episodePosition: Int,
     newAfter: Int?,
-    wide: Boolean,
+    tablet: Boolean,
     range: Int,
     reverseOrder: Boolean,
     downloadedEpisodeIds: Set<String>,
@@ -974,8 +976,8 @@ private fun LazyListScope.detailEpisodes(
     onDownload: () -> Unit,
 ) {
     if (detail.episodes.isEmpty()) return
-    val rangeSize = if (wide) 100 else 30
-    val rowSize = if (wide) 10 else 6
+    val rangeSize = if (tablet) 100 else 30
+    val rowSize = if (tablet) 10 else 6
     val orderedIndices = if (reverseOrder) detail.episodes.indices.reversed() else detail.episodes.indices.toList()
     val ranges = orderedIndices.chunked(rangeSize)
     val currentRange = if (range in ranges.indices) range

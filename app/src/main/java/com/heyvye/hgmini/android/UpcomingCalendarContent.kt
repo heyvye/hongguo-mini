@@ -184,7 +184,9 @@ internal fun UpcomingCalendarContent(
     }
 
     if (filter == "mine") {
-        UpcomingScheduleList(accountModel, model::openDrama, modifier.fillMaxWidth())
+        ReadableWidthPage {
+            UpcomingScheduleList(accountModel, model::openDrama, modifier.fillMaxSize())
+        }
         return
     }
 
