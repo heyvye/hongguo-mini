@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
@@ -140,7 +143,7 @@ internal fun UpcomingCalendarContent(
 ) {
     var board by remember(filter) { mutableStateOf(UpcomingBoardState()) }
     var loadJob by remember(filter) { mutableStateOf<Job?>(null) }
-    val listState = rememberLazyListState()
+    val listState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val account by accountModel.reservationState.collectAsStateWithLifecycle()
     val local by accountModel.localState.collectAsStateWithLifecycle()
@@ -185,26 +188,36 @@ internal fun UpcomingCalendarContent(
         return
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth().testTag("calendar_official_upcoming_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(board.entries, key = { _, entry -> entry.series.id }) { _, entry ->
-            UpcomingReservationCard(entry, account, accountModel, local.ready)
-        }
-        when {
-            board.loading -> item { LoadAheadFooter("calendar_official_upcoming_loading") }
-            board.error != null -> item(key = "retry") {
-                board.error?.let { FailurePanel(it, onRetry = { load(board.failedPage) }) }
+    AdaptiveGridWidth(
+        modifier = modifier.fillMaxWidth(),
+        horizontalPadding = 32.dp,
+        spacing = 10.dp,
+        minColumns = 1,
+        maxCellWidth = 520.dp,
+    ) { columns ->
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = listState,
+            modifier = Modifier.fillMaxSize().testTag("calendar_official_upcoming_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(board.entries, key = { _, entry -> entry.series.id }) { _, entry ->
+                UpcomingReservationCard(entry, account, accountModel, local.ready)
             }
-            board.hasMore -> item(key = "next_page") {
-                LaunchedEffect(board.page) { load(board.page + 1) }
-                LoadAheadFooter("calendar_official_upcoming_loading_more")
-            }
-            board.page > 0 && board.entries.isEmpty() -> item {
-                EmptyPrompt("预约榜暂无内容", "可以切换分类或稍后刷新。")
+            when {
+                board.loading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadAheadFooter("calendar_official_upcoming_loading") }
+                board.error != null -> item(key = "retry", span = { GridItemSpan(maxLineSpan) }) {
+                    board.error?.let { FailurePanel(it, onRetry = { load(board.failedPage) }) }
+                }
+                board.hasMore -> item(key = "next_page", span = { GridItemSpan(maxLineSpan) }) {
+                    LaunchedEffect(board.page) { load(board.page + 1) }
+                    LoadAheadFooter("calendar_official_upcoming_loading_more")
+                }
+                board.page > 0 && board.entries.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyPrompt("预约榜暂无内容", "可以切换分类或稍后刷新。")
+                }
             }
         }
     }

@@ -175,7 +175,6 @@ internal fun CinemaChaseScreen(
 
     val historyById = remember(state.history) { state.history.associateBy { it.card.id } }
     val wide = isWideLayout()
-    val columns = if (wide) 6 else 3
     val hasUpdates = remember(state.following) { state.following.any { it.newEpisodeCount > 0 } }
     // Recreate list state with the layout mode so the header inserted in landscape starts at the top.
     val favoritesListState = key(wide) { rememberLazyListState() }
@@ -296,7 +295,6 @@ internal fun CinemaChaseScreen(
                     owner = owner,
                     history = pageHistory,
                     managing = managing && pageTab == activeTab,
-                    columns = columns,
                     historyById = historyById,
                     listState = if (pageHistory) historyListState else favoritesListState,
                     accountAction = if (pageHistory) null else accountAction,
@@ -332,7 +330,6 @@ private fun CinemaChasePage(
     owner: String?,
     history: Boolean,
     managing: Boolean,
-    columns: Int,
     historyById: Map<String, LibraryEntry>,
     listState: LazyListState,
     accountAction: Pair<String, String>?,
@@ -346,6 +343,13 @@ private fun CinemaChasePage(
     val followingById = remember(state.following) { state.following.associateBy { it.card.id } }
     val error = state.libraryError ?: if (history) state.historyError else state.chaseFavoritesError
 
+    AdaptiveGridWidth(
+        modifier = Modifier.fillMaxSize(),
+        horizontalPadding = 32.dp,
+        spacing = 10.dp,
+        minColumns = 3,
+        maxCellWidth = 170.dp,
+    ) { columns ->
     Column(Modifier.fillMaxSize()) {
         accountAction?.takeIf { owner == null || it.first == owner }?.let { (_, id) ->
             val busy = id in account.favoriteBusyIds
@@ -471,6 +475,7 @@ private fun CinemaChasePage(
                 }
             }
         }
+    }
     }
 }
 
@@ -632,10 +637,15 @@ internal fun LocalLibraryList(
 ) {
     val kind = if (history) "history" else "favorites"
     val itemPrefix = if (history) "history" else "favorite"
-    // 横屏一行 6 个，竖屏仍是 3 个。
-    val columns = if (isWideLayout()) 6 else 3
+    AdaptiveGridWidth(
+        modifier = modifier,
+        horizontalPadding = 32.dp,
+        spacing = 10.dp,
+        minColumns = 3,
+        maxCellWidth = 170.dp,
+    ) { columns ->
     LazyColumn(
-        modifier.testTag("${kind}_list"),
+        Modifier.fillMaxSize().testTag("${kind}_list"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp).plusNavClearance(),
     ) {
         if (error != null) item { FailurePanel(error, model::reloadLibrary, "${kind}_storage_retry") }
@@ -672,6 +682,7 @@ internal fun LocalLibraryList(
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
     }
 }
 

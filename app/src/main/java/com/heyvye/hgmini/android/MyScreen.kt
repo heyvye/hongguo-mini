@@ -175,16 +175,20 @@ internal fun MyScreen(
             },
             rightScroll = true,
             right = {
-                Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = landscapeTop(extra = 8.dp), bottom = 24.dp + navClearance),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    menu(if (accountCardHeight > 0.dp) Modifier.heightIn(min = accountCardHeight) else Modifier)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        modifier = Modifier.widthIn(max = ReadablePageWidth).fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = landscapeTop(extra = 8.dp), bottom = 24.dp + navClearance),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        menu(if (accountCardHeight > 0.dp) Modifier.heightIn(min = accountCardHeight) else Modifier)
+                    }
                 }
             },
         )
         }
     } else {
+    ReadableWidthPage {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -196,6 +200,7 @@ internal fun MyScreen(
         accountCard()
         bento()
         menu(Modifier)
+    }
     }
     }
 }
@@ -979,25 +984,31 @@ internal fun ThemeStyleScreen(state: HongguoUiState, model: HongguoViewModel, on
 private fun SpeedStyleSetting(selected: PlaybackSpeedStyle, onSelect: (PlaybackSpeedStyle) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("倍速弹窗样式", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (style in PlaybackSpeedStyle.entries) {
-                val active = selected == style
-                val shape = RoundedCornerShape(14.dp)
-                Column(Modifier.weight(1f).clip(shape).background(Canvas)
-                    .border(if (active) 2.dp else 1.dp, if (active) Orange else Line, shape)
-                    .testTag("settings_speed_style_${style.key}")
-                    .selectable(active, role = Role.RadioButton) { onSelect(style) }
-                    .padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(9.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF344361), Color(0xFF945E54), Color(0xFF40222A))))) {
-                        SpeedStylePreview(style)
-                        if (active) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
-                            .background(Orange, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(AppIcons.Check, null, Modifier.size(12.dp), tint = OnOrange)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = ((maxWidth - 16.dp) / 3).coerceAtMost(180.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                for (style in PlaybackSpeedStyle.entries) {
+                    val active = selected == style
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(Modifier.width(cardWidth).clip(shape).background(Canvas)
+                        .border(if (active) 2.dp else 1.dp, if (active) Orange else Line, shape)
+                        .testTag("settings_speed_style_${style.key}")
+                        .selectable(active, role = Role.RadioButton) { onSelect(style) }
+                        .padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(9.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF344361), Color(0xFF945E54), Color(0xFF40222A))))) {
+                            SpeedStylePreview(style)
+                            if (active) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
+                                .background(Orange, CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.Check, null, Modifier.size(12.dp), tint = OnOrange)
+                            }
                         }
+                        PosterCaption(style.label, 10.sp, 13.sp, if (active) AccentInk else Ink, FontWeight.SemiBold,
+                            modifier = Modifier.padding(vertical = 6.dp))
                     }
-                    PosterCaption(style.label, 10.sp, 13.sp, if (active) AccentInk else Ink, FontWeight.SemiBold,
-                        modifier = Modifier.padding(vertical = 6.dp))
                 }
             }
         }

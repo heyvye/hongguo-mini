@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heyvye.hgmini.comments.ReviewScoreTier
@@ -237,6 +238,7 @@ internal fun SeriesReviewsOverlay(
     visible: Boolean,
     onDismiss: () -> Unit,
     initialPage: SeriesReviewPage? = null,
+    landscapePanelWidth: Dp? = null,
     pageLoader: suspend (Int) -> SeriesReviewPage,
 ) {
     key(seriesId) {
@@ -254,7 +256,7 @@ internal fun SeriesReviewsOverlay(
         if (landscape) {
             PlayerSidePanel(
                 visible, onDismiss, tag = "detail_reviews_panel", containerColor = Canvas, contentColor = Ink,
-                topPadding = landscapeTop(extra = 8.dp),
+                topPadding = landscapeTop(extra = 8.dp), panelWidthOverride = landscapePanelWidth,
             ) {
                 content(Modifier.weight(1f))
             }

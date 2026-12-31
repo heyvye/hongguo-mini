@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,14 +23,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -107,10 +110,17 @@ internal fun CardsHome(state: HongguoUiState, model: HongguoViewModel) {
         else nextRecommendationAfterVisible(items, grid.layoutInfo.visibleItemsInfo.map { it.key } + rankPositions.keys)
     }
     val feed: @Composable () -> Unit = {
+        AdaptiveGridWidth(
+            modifier = Modifier.fillMaxSize(),
+            horizontalPadding = 24.dp,
+            spacing = 8.dp,
+            minColumns = 2,
+            maxCellWidth = 200.dp,
+        ) { columns ->
         // Staggered columns lay out independently, so the last visible entry is not always the highest index.
         LoadAheadEffect(state.home, { grid.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1 },
             { grid.layoutInfo.totalItemsCount }, onLoad = model::loadMoreHome)
-        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2), state = grid, modifier = Modifier.fillMaxSize().testTag("cards_home"),
+        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(columns), state = grid, modifier = Modifier.fillMaxSize().testTag("cards_home"),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 24.dp).plusNavClearance(),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalItemSpacing = 8.dp) {
             if (!wide) {
@@ -143,6 +153,7 @@ internal fun CardsHome(state: HongguoUiState, model: HongguoViewModel) {
             if (!state.home.loading && !state.home.hasMore && items.isNotEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
                 Text("已经到底了", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Muted, fontSize = 12.sp)
             }
+        }
         }
     }
     Box(
@@ -289,59 +300,90 @@ private fun CardsLoading(label: String) {
 internal fun CardsDiscover(
     state: HongguoUiState,
     model: HongguoViewModel,
-    header: @Composable (stacked: Boolean) -> Unit,
+    header: @Composable (stacked: Boolean, filterTopOnly: Boolean) -> Unit,
 ) {
     val items = state.category.items
     val wide = isWideLayout()
+    val tablet = isTabletLayout()
     val topPad = if (wide) landscapeTop(extra = 8.dp) else 4.dp
     val list = key(state.browseDraft.genre) {
-        val portrait = rememberLazyListState()
-        val landscape = rememberLazyListState()
+        val portrait = rememberLazyGridState()
+        val landscape = rememberLazyGridState()
         if (wide) landscape else portrait
     }
     val results: @Composable () -> Unit = {
         key(list) {
-            LoadAheadEffect(state.category, { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 },
+            LoadAheadEffect(state.category, { list.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1 },
                 { list.layoutInfo.totalItemsCount }, state.browseDraft == state.browseApplied, model::loadMoreBrowse)
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("cards_discover"), state = list,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (wide) topPad else 10.dp, bottom = 24.dp).plusNavClearance(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.category.loading && items.isEmpty()) item { CardsLoading("正在读取剧集…") }
-            if (state.category.loaded && !state.category.loading && items.isEmpty() && state.category.error == null)
-                item { EmptyPrompt("没有符合条件的剧集", "试试减少筛选条件，或切换类型。") }
-            itemsIndexed(items, key = { _, card -> card.id }) { index, card ->
-                CategoryDramaCard(
-                    card = card,
-                    modifier = Modifier.animateItem(),
-                    tag = "cards_discover_$index",
-                    actionTag = "cards_discover_play_$index",
-                    onOpen = { model.openDrama(card) },
-                    onAction = { model.playDrama(card) },
-                )
-            }
-            state.category.error?.let { error -> item {
-                FailurePanel(error, if (items.isNotEmpty() && state.category.hasMore) model::loadMoreBrowse else model::applyBrowse, "cards_discover_retry")
-            } }
-            if (state.category.hasMore && items.isNotEmpty() && state.category.error == null) item { LoadAheadFooter("cards_discover_more") }
-            if (!state.category.loading && !state.category.hasMore && items.isNotEmpty()) item {
-                Text("已经到底了", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Muted, fontSize = 12.sp)
+        AdaptiveGridWidth(
+            modifier = Modifier.fillMaxSize(),
+            horizontalPadding = 32.dp,
+            spacing = 10.dp,
+            minColumns = 1,
+            maxCellWidth = 520.dp,
+        ) { columns ->
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = list,
+                modifier = Modifier.fillMaxSize().testTag("cards_discover"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (wide) topPad else 10.dp, bottom = 24.dp).plusNavClearance(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.category.loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { CardsLoading("正在读取剧集…") }
+                if (state.category.loaded && !state.category.loading && items.isEmpty() && state.category.error == null)
+                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyPrompt("没有符合条件的剧集", "试试减少筛选条件，或切换类型。") }
+                gridItemsIndexed(items, key = { _, card -> card.id }) { index, card ->
+                    CategoryDramaCard(
+                        card = card,
+                        modifier = Modifier.animateItem(),
+                        tag = "cards_discover_$index",
+                        actionTag = "cards_discover_play_$index",
+                        onOpen = { model.openDrama(card) },
+                        onAction = { model.playDrama(card) },
+                    )
+                }
+                state.category.error?.let { error -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    FailurePanel(error, if (items.isNotEmpty() && state.category.hasMore) model::loadMoreBrowse else model::applyBrowse, "cards_discover_retry")
+                } }
+                if (state.category.hasMore && items.isNotEmpty() && state.category.error == null) item(span = { GridItemSpan(maxLineSpan) }) { LoadAheadFooter("cards_discover_more") }
+                if (!state.category.loading && !state.category.hasMore && items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("已经到底了", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Muted, fontSize = 12.sp)
+                }
             }
         }
     }
     if (wide) {
-        WarmTwoPane(
-            left = {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = landscapeTop(extra = 8.dp), bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    header(true)
-                }
-            },
-            right = { results() },
-        )
+        if (tablet) {
+            WarmTwoPane(
+                leftScroll = false,
+                left = {
+                    Column(
+                        Modifier.fillMaxHeight().padding(start = 16.dp, end = 16.dp, top = landscapeTop(extra = 8.dp), bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        header(true, true)
+                        EmbeddedFilterPanel(state, model, Modifier.fillMaxWidth().weight(1f))
+                    }
+                },
+                right = { results() },
+            )
+        } else {
+            // 手机横屏沿用旧的快捷筛选标签 + 底部弹窗。
+            WarmTwoPane(
+                left = {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = landscapeTop(extra = 8.dp), bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        header(true, false)
+                    }
+                },
+                right = { results() },
+            )
+        }
     } else {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().padding(top = topPad)) { header(false) }
+            Box(Modifier.fillMaxWidth().padding(top = topPad)) { header(false, false) }
             Box(Modifier.fillMaxWidth().weight(1f)) { results() }
         }
     }

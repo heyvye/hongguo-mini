@@ -86,7 +86,6 @@ import com.heyvye.hgmini.account.AccountViewModel
 import ink.pengfei.lvguo.core.CoreUpdateManager
 
 private val GlassRailWidth = 60.dp
-private val GlassRailHeight = 256.dp
 private val GlassRailMargin = 8.dp
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -392,23 +391,23 @@ class MainActivity : ComponentActivity() {
                                     onAccountSettings = { model.selectTab(AppTab.ACCOUNT_SETTINGS) },
                                     latestHistory = state.history.firstOrNull(),
                                     historyCount = state.history.size)
-                                AppTab.SETTINGS -> SystemSettingsScreen(tabState,
+                                AppTab.SETTINGS -> ReadableWidthPage { SystemSettingsScreen(tabState,
                                     accountState = accountState,
                                     onAppearance = { model.selectTab(AppTab.THEME_STYLE) },
                                     onPlayback = { model.selectTab(AppTab.PLAYBACK_SETTINGS) },
                                     onAccount = { model.selectTab(AppTab.ACCOUNT_SETTINGS) },
                                     onStorage = { model.selectTab(AppTab.STORAGE_SETTINGS) },
                                     onDownloads = model::openDownloadSettings,
-                                    onBack = model::closeSettings)
-                                AppTab.THEME_STYLE -> ThemeStyleScreen(tabState, model, model::closeThemeStyle)
-                                AppTab.PLAYBACK_SETTINGS -> PlaybackSettingsScreen(tabState, model, model::closePlaybackSettings)
-                                AppTab.ACCOUNT_SETTINGS -> AccountSettingsScreen(accountModel,
+                                    onBack = model::closeSettings) }
+                                AppTab.THEME_STYLE -> ReadableWidthPage { ThemeStyleScreen(tabState, model, model::closeThemeStyle) }
+                                AppTab.PLAYBACK_SETTINGS -> ReadableWidthPage { PlaybackSettingsScreen(tabState, model, model::closePlaybackSettings) }
+                                AppTab.ACCOUNT_SETTINGS -> ReadableWidthPage { AccountSettingsScreen(accountModel,
                                     historyCount = state.history.size,
                                     favoriteCount = state.chaseFavorites.size,
                                     onOpenHistory = model::openPlayHistory,
                                     onOpenAccount = { model.selectTab(AppTab.ACCOUNT) },
-                                    onBack = model::closeAccountSettings)
-                                AppTab.STORAGE_SETTINGS -> StorageSettingsScreen(updateState, updateModel, model, model::closeStorageSettings)
+                                    onBack = model::closeAccountSettings) }
+                                AppTab.STORAGE_SETTINGS -> ReadableWidthPage { StorageSettingsScreen(updateState, updateModel, model, model::closeStorageSettings) }
                                 AppTab.DOWNLOADS -> DownloadManagerScreen(
                                     manager = model.downloadManager,
                                     activeDownloadId = state.activeDownloadId,
@@ -416,10 +415,10 @@ class MainActivity : ComponentActivity() {
                                     onOpenSettings = model::openDownloadSettings,
                                     onBack = model::closeDownloadManager,
                                 )
-                                AppTab.DOWNLOAD_SETTINGS -> DownloadSettingsScreen(model.downloadManager, model::closeDownloadSettings)
-                                AppTab.ABOUT -> AboutSoftwareScreen(updateState, updateModel, model::closeAbout)
+                                AppTab.DOWNLOAD_SETTINGS -> ReadableWidthPage { DownloadSettingsScreen(model.downloadManager, model::closeDownloadSettings) }
+                                AppTab.ABOUT -> ReadableWidthPage { AboutSoftwareScreen(updateState, updateModel, model::closeAbout) }
                                 AppTab.WATCH_STATS -> WatchStatsScreen(model.watchStats, model::closeWatchStats)
-                                AppTab.RESERVATIONS -> MyReservationsScreen(accountModel, model)
+                                AppTab.RESERVATIONS -> ReadableWidthPage { MyReservationsScreen(accountModel, model) }
                                 AppTab.PLAY_HISTORY -> PlayHistoryScreen(tabState, model)
                                 AppTab.LOCAL_FAVORITES -> LocalFavoritesScreen(tabState, model)
                             }
@@ -442,20 +441,27 @@ class MainActivity : ComponentActivity() {
                                 val railInsets = if (bingeLandscapeFeed) {
                                     WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility)
                                 } else WindowInsets.safeDrawing
-                                BoxWithConstraints(
-                                    Modifier.fillMaxSize().windowInsetsPadding(
-                                        railInsets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical),
-                                    ),
-                                ) {
-                                    // Keep the previous bottom edge; stretch upward to the status bar's lower edge.
-                                    val railHeight = maxHeight / 2 + GlassRailHeight / 2
-                                    AppNavigation(
-                                        state.tab, selectNavTab,
-                                        Modifier.align(Alignment.TopStart)
-                                            .padding(start = GlassRailMargin)
-                                            .size(GlassRailWidth, railHeight),
-                                        style = layout, backdrop = backdrop, vertical = true, overVideo = glassOverVideo,
-                                    )
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val windowShortSide = minOf(maxWidth, maxHeight)
+                                    // 侧栏长度与竖屏底栏一致；位置在“顶部让出 LandscapeTopScale 倍状态栏高度
+                                    // 到屏幕底部”的范围内垂直居中。
+                                    val topInset = WindowInsets.statusBarsIgnoringVisibility
+                                        .asPaddingValues().calculateTopPadding() * LandscapeTopScale
+                                    BoxWithConstraints(
+                                        Modifier.fillMaxSize()
+                                            .windowInsetsPadding(railInsets.only(WindowInsetsSides.Start))
+                                            .padding(top = topInset),
+                                    ) {
+                                        val railLength = glassCapsuleLength(windowShortSide)
+                                            .coerceAtMost((maxHeight - GlassRailMargin * 2).coerceAtLeast(0.dp))
+                                        AppNavigation(
+                                            state.tab, selectNavTab,
+                                            Modifier.align(Alignment.CenterStart)
+                                                .padding(start = GlassRailMargin)
+                                                .size(GlassRailWidth, railLength),
+                                            style = layout, backdrop = backdrop, vertical = true, overVideo = glassOverVideo,
+                                        )
+                                    }
                                 }
                             } else {
                                 AppNavigation(

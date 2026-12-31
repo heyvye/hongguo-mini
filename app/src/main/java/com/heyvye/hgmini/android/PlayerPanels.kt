@@ -92,10 +92,12 @@ internal fun Modifier.playerControlBackground(active: Boolean): Modifier =
 internal fun PlayerSidePanel(visible: Boolean, onDismiss: () -> Unit, tag: String, fromStart: Boolean = false,
                              dim: Boolean = true, containerColor: Color = PlayerPanelColor.copy(alpha = .97f),
                              contentColor: Color = Color.White, topPadding: Dp = 22.dp,
+                             panelWidthOverride: Dp? = null,
                              content: @Composable ColumnScope.() -> Unit) {
     BackHandler(enabled = visible, onBack = onDismiss)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val panelWidth = maxOf(maxWidth * .5f, 340.dp).coerceAtMost(maxWidth)
+        val panelWidth = panelWidthOverride?.coerceAtMost(maxWidth)?.coerceAtLeast(0.dp)
+            ?: maxOf(maxWidth * .5f, 340.dp).coerceAtMost(maxWidth)
         // dim = false keeps the picture at full brightness; the transparent layer still closes on a tap.
         AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dim) .38f else 0f))

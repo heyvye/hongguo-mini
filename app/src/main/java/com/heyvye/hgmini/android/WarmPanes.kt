@@ -4,6 +4,7 @@ package com.heyvye.hgmini
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -41,7 +42,7 @@ internal fun isWideLayout(): Boolean =
  * 顶部留白按状态栏高度的这个比例取。
  * 1f = 完全让开状态栏；0.6f 是正在试的收紧版本，觉得挤就调回 1f。
  */
-private const val LandscapeTopScale = 0.6f
+internal const val LandscapeTopScale = 0.6f
 
 /** 画到状态栏下面的页面（目前只有详情页）用它算顶部留白；普通页面用主界面的固定留白。 */
 @Composable
@@ -54,6 +55,8 @@ internal fun landscapeTop(extra: Dp = 0.dp): Dp =
 /**
  * 左列固定可滚动、右列由页面决定是否滚动的两栏布局。
  *
+ * 左列固定为 300–360dp 的自适应宽度，右列占据剩余空间，不再按中心线对半分。
+ *
  * 左侧适合放标题、筛选、Tab 这类入口；右侧放主内容（网格或列表），
  * 需要滚动的右列用 `rightScroll = true`，列表自己会滚的就传 false。
  * [dividerColor] 默认是暖白的半透明灰；深色主题传 `Line`，否则分隔线在深色底上会发白。
@@ -61,21 +64,28 @@ internal fun landscapeTop(extra: Dp = 0.dp): Dp =
 @Composable
 internal fun WarmTwoPane(
     left: @Composable ColumnScope.() -> Unit,
+    leftScroll: Boolean = true,
     rightScroll: Boolean = false,
     dividerColor: Color = Muted.copy(alpha = .16f),
     right: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-            left()
-        }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(dividerColor))
-        if (rightScroll) {
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                right()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val leftWidth = twoPaneLeftWidth(maxWidth)
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.width(leftWidth).fillMaxHeight()
+                    .then(if (leftScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            ) {
+                left()
             }
-        } else {
-            Box(Modifier.weight(1f).fillMaxHeight()) { right() }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(dividerColor))
+            if (rightScroll) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    right()
+                }
+            } else {
+                Box(Modifier.weight(1f).fillMaxHeight()) { right() }
+            }
         }
     }
 }

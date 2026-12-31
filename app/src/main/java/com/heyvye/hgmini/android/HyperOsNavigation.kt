@@ -157,6 +157,13 @@ internal fun floatingNavClearance(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CapsuleGap + CapsuleHeight + 12.dp
 
 /**
+ * 液态玻璃导航长边的目标长度：竖屏时是底栏宽度，横屏侧栏沿用同一个值，
+ * 让侧栏不会随屏幕高度无限拉长。
+ */
+internal fun glassCapsuleLength(windowShortSide: Dp): Dp =
+    (windowShortSide - CapsuleSideMargin * 2).coerceIn(0.dp, CapsuleMaxWidth)
+
+/**
  * Offscreen sampling scale for the backdrop buffer (~240 dpi effective), keeping blur + AGSL
  * cost flat across 1080p/1.5K/2K screens while staying crisp under optical blur.
  */

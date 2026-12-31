@@ -109,6 +109,7 @@ data class HongguoUiState(
     val browseDraft: BrowseSelection = BrowseSelection(),
     val browseApplied: BrowseSelection = BrowseSelection(),
     val filterGroups: List<FilterGroup> = emptyList(),
+    val curatedChannels: List<ResolvedChannel> = emptyList(),
     val filtersLoading: Boolean = false,
     val filtersError: String? = null,
     val favorites: List<LibraryEntry> = emptyList(),
@@ -248,8 +249,13 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     internal val episodeCommentAccount get() = accounts.state
     internal val episodeCommentOwner get() = accounts.ownerKey
     private val preferences = application.getSharedPreferences(ThemePreferences.FILE, 0)
+    private val initialBrowseMode = BrowseContentMode.fromKey(
+        preferences.getString(ThemePreferences.BROWSE_CONTENT_MODE, null),
+    )
     private val mutableState = MutableStateFlow(HongguoUiState(
         query = "",
+        browseDraft = BrowseSelection(contentMode = initialBrowseMode),
+        browseApplied = BrowseSelection(contentMode = initialBrowseMode),
         // Seed from the last cached account history so 继续观看 renders complete on the first frame.
         history = accounts.state.value.history,
         historyOwnerId = accounts.state.value.profile?.id,
@@ -1180,18 +1186,54 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     fun changeGenre(genre: String) {
         if (genre !in setOf("short_play", "comic_series", "ai_series")) return
         if (genre == state.value.browseDraft.genre) return
-        mutableState.update { it.copy(browseDraft = BrowseSelection(genre), filterGroups = emptyList(), filtersError = null) }
+        val mode = state.value.browseDraft.contentMode
+        mutableState.update {
+            it.copy(
+                browseDraft = BrowseSelection(genre, contentMode = mode),
+                filterGroups = emptyList(),
+                curatedChannels = emptyList(),
+                filtersError = null,
+            )
+        }
         reloadFilters()
         applyBrowse()
     }
 
     fun selectFilter(key: String, value: String) {
         if (key !in setOf("theme", "setting", "background", "sort", "gender", "status", "days")) return
+        if (key in CURATED_DETAIL_KEYS && state.value.browseDraft.contentMode == BrowseContentMode.CURATED) return
         mutableState.update {
             val options = it.browseDraft.options.toMutableMap()
             if (value.isBlank() || options[key] == value) options.remove(key) else options[key] = value
             it.copy(browseDraft = it.browseDraft.copy(options = options.toMap()))
         }
+    }
+
+    fun selectCuratedChannel(channelId: String) {
+        mutableState.update {
+            if (it.browseDraft.contentMode != BrowseContentMode.CURATED) return@update it
+            val next = if (channelId.isBlank() || it.browseDraft.channel == channelId) "" else channelId
+            val options = it.browseDraft.options.filterKeys { key -> key !in CURATED_DETAIL_KEYS }
+            it.copy(browseDraft = it.browseDraft.copy(channel = next, options = options))
+        }
+    }
+
+    /** 切换精选题材 / 精细主题设定背景；清掉互斥条件，公共筛选保留，并立即刷新结果。 */
+    fun setBrowseContentMode(mode: BrowseContentMode) {
+        val current = state.value
+        if (current.browseDraft.contentMode == mode && current.browseApplied.contentMode == mode) return
+        preferences.edit().putString(ThemePreferences.BROWSE_CONTENT_MODE, mode.key).apply()
+        fun sanitize(selection: BrowseSelection): BrowseSelection = selection.copy(
+            contentMode = mode,
+            options = if (mode == BrowseContentMode.CURATED) {
+                selection.options.filterKeys { it !in CURATED_DETAIL_KEYS }
+            } else selection.options,
+            channel = if (mode == BrowseContentMode.CURATED) selection.channel else "",
+        )
+        mutableState.update {
+            it.copy(browseDraft = sanitize(it.browseDraft), browseApplied = sanitize(it.browseApplied))
+        }
+        requestBrowse(false)
     }
 
     fun reloadFilters() {
@@ -1201,9 +1243,15 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         mutableState.update { it.copy(filtersLoading = true, filtersError = null) }
         filtersJob = viewModelScope.launch {
             try {
-                val groups = repository.filters(genre)
+                val rawGroups = repository.filters(genre)
                 if (version != filtersVersion || !currentCoroutineContext().isActive) return@launch
-                mutableState.update { it.copy(filterGroups = groups, filtersLoading = false) }
+                mutableState.update {
+                    it.copy(
+                        filterGroups = alignFilterGroups(rawGroups),
+                        curatedChannels = resolveCuratedChannels(rawGroups),
+                        filtersLoading = false,
+                    )
+                }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 if (version == filtersVersion) mutableState.update { it.copy(filtersLoading = false,
@@ -1218,7 +1266,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     }
 
     fun resetBrowse() {
-        mutableState.update { it.copy(browseDraft = BrowseSelection(it.browseDraft.genre)) }
+        mutableState.update {
+            it.copy(browseDraft = BrowseSelection(it.browseDraft.genre, contentMode = it.browseDraft.contentMode))
+        }
         applyBrowse()
     }
 

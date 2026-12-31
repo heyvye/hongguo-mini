@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,9 +77,10 @@ internal fun RankScreen(state: HongguoUiState, model: HongguoViewModel) {
     BackHandler(enabled = LocalPageActive.current, onBack = model::closeRank)
     val listState = key(state.rankBoard) { rememberLazyListState() }
     if (isWideLayout()) {
-        Box(Modifier.fillMaxSize().background(Canvas).testTag("rank_screen")) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Canvas).testTag("rank_screen")) {
+            val leftWidth = twoPaneLeftWidth(maxWidth)
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.width(leftWidth).fillMaxHeight()) {
                     RankHeroHeader(state, model, landscapeTopExtra = 8.dp)
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Line))
@@ -210,8 +212,9 @@ private fun RankList(state: HongguoUiState, model: HongguoViewModel, listState: 
 internal fun DramaTopThreePodium(topThree: List<RankEntry>, onOpen: (RankEntry) -> Unit) {
     // Visual podium order: 2nd (left) · 1st (center, elevated) · 3rd (right)
     val podium = listOf(topThree[1] to 2, topThree[0] to 1, topThree[2] to 3)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+        modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -281,6 +284,7 @@ internal fun DramaTopThreePodium(topThree: List<RankEntry>, onOpen: (RankEntry) 
                 )
             }
         }
+    }
     }
 }
 
@@ -426,6 +430,9 @@ internal fun RankEntry.toCard() = DramaCard(series.id, series.title, series.cove
 
 @Composable
 internal fun RankRow(entry: RankEntry, overlayRank: Boolean = false, onOpen: () -> Unit) {
+    val tablet = isTabletLayout()
+    val coverWidth = if (tablet) 96.dp else 66.dp
+    val summaryLines = if (tablet) 3 else 2
     val rankText = if (entry.rank > 0) entry.rank.toString() else "–"
     Surface(
         onClick = onOpen,
@@ -454,7 +461,7 @@ internal fun RankRow(entry: RankEntry, overlayRank: Boolean = false, onOpen: () 
             }
             Box(
                 modifier = Modifier
-                    .width(66.dp)
+                    .width(coverWidth)
                     .aspectRatio(DramaPosterRatio)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Cream),
@@ -515,7 +522,7 @@ internal fun RankRow(entry: RankEntry, overlayRank: Boolean = false, onOpen: () 
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        maxLines = 2,
+                        maxLines = summaryLines,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
