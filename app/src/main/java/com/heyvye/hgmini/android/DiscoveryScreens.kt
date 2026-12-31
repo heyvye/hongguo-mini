@@ -63,8 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -116,9 +114,10 @@ internal fun HomeScreen(state: HongguoUiState, model: HongguoViewModel) {
     val continueEntries = remember(state.history, state.following) {
         homeContinueEntries(state.history, state.following)
     }
+    val continueLimit = if (wide && isTabletLayout()) 10 else 5
     if (continueEntries.isNotEmpty()) {
         headerBlocks += "home_continue" to {
-            WarmContinueRail(continueEntries, onOpen = model::openLibrary, onHistory = model::openPlayHistory)
+            WarmContinueRail(continueEntries, onOpen = model::openLibrary, onHistory = model::openPlayHistory, limit = continueLimit)
         }
     }
     Box(
@@ -160,15 +159,6 @@ private fun HomeFeedTabs(state: HongguoUiState, model: HongguoViewModel) {
     }
 }
 
-/** 3 columns like the A design; falls back to 2 on narrow screens or large text so titles stay readable. */
-@Composable
-private fun warmColumns(): Int {
-    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value.toInt() }
-    val narrow = LocalDensity.current.fontScale >= 1.3f || width < 360
-    // In portrait, wider tablets can fit more columns while keeping posters near phone size.
-    return if (narrow) (width / 170).coerceIn(2, 6) else (width / 120).coerceIn(3, 8)
-}
-
 /** Home's continue rail mirrors the latest followed episode count and drops fully watched series. */
 private fun homeContinueEntries(
     history: List<LibraryEntry>,
@@ -182,7 +172,7 @@ private fun homeContinueEntries(
 }
 
 @Composable
-private fun WarmContinueRail(entries: List<LibraryEntry>, onOpen: (LibraryEntry) -> Unit, onHistory: () -> Unit) {
+private fun WarmContinueRail(entries: List<LibraryEntry>, onOpen: (LibraryEntry) -> Unit, onHistory: () -> Unit, limit: Int) {
     Surface(color = CardSurface, shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("home_continue")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -198,7 +188,7 @@ private fun WarmContinueRail(entries: List<LibraryEntry>, onOpen: (LibraryEntry)
                 Text("全部", color = Muted, fontSize = 13.sp)
                 Icon(AppIcons.ChevronRight, "查看观看历史", tint = Muted, modifier = Modifier.size(18.dp))
             }
-            entries.take(5).forEachIndexed { index, entry ->
+            entries.take(limit).forEachIndexed { index, entry ->
                 val watched = entry.episodeIndex.coerceAtLeast(1)
                 val total = entry.card.episodeCount
                 val episodeLabel = if (total > 0) "第 $watched 集 · 共 $total 集" else "第 $watched 集"
@@ -241,7 +231,6 @@ internal fun CategoryScreen(
     header: @Composable (stacked: Boolean) -> Unit,
 ) {
     val items = state.category.items
-    val columns = warmColumns()
     val wide = isWideLayout()
     val grid = key(state.browseDraft.genre) {
         val portrait = rememberLazyGridState()
@@ -261,8 +250,15 @@ internal fun CategoryScreen(
                 model::loadMoreBrowse,
             )
         }
+        AdaptiveGridWidth(
+            modifier = Modifier.fillMaxSize(),
+            horizontalPadding = 32.dp,
+            spacing = 10.dp,
+            minColumns = 3,
+            maxCellWidth = 170.dp,
+        ) { columns ->
         LazyVerticalGrid(
-            columns = GridCells.Fixed(if (wide) (columns - 1).coerceIn(2, 5) else columns),
+            columns = GridCells.Fixed(columns),
             state = grid,
             modifier = Modifier.fillMaxSize().testTag("category_results"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp).plusNavClearance(),
@@ -309,6 +305,7 @@ internal fun CategoryScreen(
                     Text("已经到底了", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Muted, fontSize = 12.sp)
                 }
             }
+        }
         }
     }
 
@@ -364,10 +361,17 @@ private fun CatalogGrid(
     val wide = isWideLayout()
     val topPad = if (wide) landscapeTop() else 4.dp
     val results: @Composable () -> Unit = {
+        AdaptiveGridWidth(
+            modifier = Modifier.fillMaxSize(),
+            horizontalPadding = 40.dp,
+            spacing = 12.dp,
+            minColumns = 2,
+            maxCellWidth = 200.dp,
+        ) { columns ->
         // Staggered columns lay out independently, so the last visible entry is not always the highest index.
         LoadAheadEffect(feed, { grid.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1 },
             { grid.layoutInfo.totalItemsCount }, canLoadMore, onMore)
-        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2), state = grid,
+        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(columns), state = grid,
             modifier = Modifier.fillMaxSize().testTag("${tagPrefix}_results"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = topPad, bottom = 24.dp).plusNavClearance(),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 8.dp) {
@@ -395,20 +399,24 @@ private fun CatalogGrid(
                 Text("已经到底了", Modifier.fillMaxWidth().padding(vertical = 8.dp), color = Muted, fontSize = 12.sp)
             }
         }
+        }
     }
     if (wide) {
         // Home's left controls start at the top edge; the right grid still pads below the status bar.
-        Row(Modifier.fillMaxSize()) {
-            LazyVerticalGrid(columns = GridCells.Fixed(1), state = controlsGrid,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = landscapeTop(), bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                headerBlocks.forEach { (key, content) ->
-                    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val leftWidth = twoPaneLeftWidth(maxWidth)
+            Row(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(columns = GridCells.Fixed(1), state = controlsGrid,
+                    modifier = Modifier.width(leftWidth).fillMaxHeight(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = landscapeTop(), bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    headerBlocks.forEach { (key, content) ->
+                        item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+                    }
                 }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Muted.copy(alpha = .16f)))
+                Box(Modifier.weight(1f).fillMaxHeight()) { results() }
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(Muted.copy(alpha = .16f)))
-            Box(Modifier.weight(1f).fillMaxHeight()) { results() }
         }
     } else {
         results()

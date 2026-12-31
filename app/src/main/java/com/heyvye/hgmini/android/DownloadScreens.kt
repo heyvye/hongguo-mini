@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -450,7 +451,7 @@ internal fun DownloadManagerScreen(
             )
     }
 
-    val dramaListState = rememberLazyListState()
+    val dramaListState = rememberLazyGridState()
     var selectedDramaId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedDrama = dramas.firstOrNull { it.id == selectedDramaId }
 
@@ -611,27 +612,37 @@ internal fun DownloadManagerScreen(
                 )
             }
 
-            LazyColumn(
-                state = dramaListState,
+            AdaptiveGridWidth(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
-            ) {
-                items(dramas, key = DramaDownloads::id) { drama ->
-                    val checked = drama.id in selectedSeriesIds
-                    DownloadDramaCard(
-                        drama = drama,
-                        editing = editing,
-                        checked = checked,
-                        modifier = Modifier.testTag("download_series_${drama.id}"),
-                        onOpen = {
-                            if (editing) {
-                                selectedSeriesIds = if (checked) selectedSeriesIds - drama.id else selectedSeriesIds + drama.id
-                            } else {
-                                selectedDramaId = drama.id
-                            }
-                        },
-                    )
+                horizontalPadding = 0.dp,
+                spacing = 10.dp,
+                minColumns = 1,
+                maxCellWidth = 520.dp,
+            ) { columns ->
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    state = dramaListState,
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
+                ) {
+                    gridItems(dramas, key = DramaDownloads::id) { drama ->
+                        val checked = drama.id in selectedSeriesIds
+                        DownloadDramaCard(
+                            drama = drama,
+                            editing = editing,
+                            checked = checked,
+                            modifier = Modifier.testTag("download_series_${drama.id}"),
+                            onOpen = {
+                                if (editing) {
+                                    selectedSeriesIds = if (checked) selectedSeriesIds - drama.id else selectedSeriesIds + drama.id
+                                } else {
+                                    selectedDramaId = drama.id
+                                }
+                            },
+                        )
+                    }
                 }
             }
 

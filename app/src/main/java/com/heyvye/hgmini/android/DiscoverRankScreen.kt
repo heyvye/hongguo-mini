@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +21,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heyvye.hgmini.account.protocol.RankEntry
 
 /** 发现页首屏：类型筛选 + 上新/分类筛选入口 + 具体榜单 + TOP 2/1/3 榜单内容。 */
 @Composable
@@ -67,10 +71,11 @@ internal fun DiscoverRankScreen(state: HongguoUiState, model: HongguoViewModel) 
         },
     )
     if (wide) {
-        Box(Modifier.fillMaxSize().background(Canvas).testTag("discover_rank_screen").then(swipe)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Canvas).testTag("discover_rank_screen").then(swipe)) {
+            val leftWidth = twoPaneLeftWidth(maxWidth)
             Row(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    Modifier.width(leftWidth).fillMaxHeight().verticalScroll(rememberScrollState()),
                 ) {
                     DiscoverRankHeaderContent(state, model, topPad)
                     Spacer(Modifier.height(16.dp))
@@ -92,7 +97,7 @@ internal fun DiscoverRankScreen(state: HongguoUiState, model: HongguoViewModel) 
 @Composable
 private fun DiscoverRankHeaderContent(state: HongguoUiState, model: HongguoViewModel, topPad: Dp) {
     val selectedIndex = DiscoverRankTypes.indexOfFirst { it.id == state.discoverRankType }.coerceAtLeast(0)
-    val appliedCount = state.browseApplied.options.values.count { it.isNotBlank() }
+    val appliedCount = browseAppliedCount(state.browseApplied)
     val palette = LocalHongguoPalette.current
     val filterGradient = if (palette.isDark) {
         listOf(Color(0xFF322719), Color(0xFF44331C))
@@ -242,6 +247,24 @@ private fun DiscoverBoardChip(label: String, selected: Boolean, tag: String, onC
     }
 }
 
+/** 发现榜单列表卡片复用筛选页卡片，操作位改显示播放量，排名角标保留在封面左下角。 */
+@Composable
+private fun DiscoverRankCard(entry: RankEntry, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    CategoryDramaCard(
+        card = DramaCard(entry.series.id, entry.series.title, entry.series.cover, entry.episodeCount, entry.series.description),
+        modifier = modifier,
+        rankOverlay = if (entry.rank > 0) entry.rank.toString() else "–",
+        actionLabel = entry.heat.ifBlank { "暂无播放" },
+        actionIcon = AppIcons.Fire,
+        actionBackground = SoftOrange,
+        actionForeground = AccentText,
+        tag = "rank_${entry.series.id}",
+        actionTag = "discover_rank_heat_${entry.series.id}",
+        onOpen = onOpen,
+        onAction = onOpen,
+    )
+}
+
 @Composable
 private fun DiscoverRankList(
     state: HongguoUiState,
@@ -249,39 +272,48 @@ private fun DiscoverRankList(
     modifier: Modifier,
     contentTop: Dp,
 ) {
-    val listState = key(state.discoverRankType, state.discoverRankBoardId) { rememberLazyListState() }
-    LazyColumn(
-        modifier = modifier.testTag("discover_rank_list"),
+    AdaptiveGridWidth(
+        modifier = modifier,
+        horizontalPadding = 32.dp,
+        spacing = 10.dp,
+        minColumns = 1,
+        maxCellWidth = 520.dp,
+    ) { columns ->
+    val listState = key(state.discoverRankType, state.discoverRankBoardId) { rememberLazyGridState() }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        modifier = Modifier.fillMaxSize().testTag("discover_rank_list"),
         state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = contentTop, bottom = 14.dp).plusNavClearance(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val entries = state.discoverRankEntries
         if (entries.size >= 3) {
-            item(key = "discover_podium") {
+            item(key = "discover_podium", span = { GridItemSpan(maxLineSpan) }) {
                 DramaTopThreePodium(entries.take(3)) { model.openDrama(it.toCard()) }
             }
             items(entries.drop(3), key = { it.series.id }) { entry ->
-                RankRow(entry, overlayRank = true) { model.openDrama(entry.toCard()) }
+                DiscoverRankCard(entry, Modifier.animateItem()) { model.openDrama(entry.toCard()) }
             }
         } else {
             items(entries, key = { it.series.id }) { entry ->
-                RankRow(entry, overlayRank = true) { model.openDrama(entry.toCard()) }
+                DiscoverRankCard(entry, Modifier.animateItem()) { model.openDrama(entry.toCard()) }
             }
         }
         when {
-            state.discoverRankError != null -> item(key = "discover_rank_error") {
+            state.discoverRankError != null -> item(key = "discover_rank_error", span = { GridItemSpan(maxLineSpan) }) {
                 FailurePanel(state.discoverRankError, model::retryDiscoverRank, "discover_rank_retry")
             }
-            state.discoverRankLoading -> item(key = "discover_rank_loading") {
+            state.discoverRankLoading -> item(key = "discover_rank_loading", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Orange)
                 }
             }
-            state.discoverRankLoaded && entries.isEmpty() -> item(key = "discover_rank_empty") {
+            state.discoverRankLoaded && entries.isEmpty() -> item(key = "discover_rank_empty", span = { GridItemSpan(maxLineSpan) }) {
                 EmptyPrompt("这个榜单暂时没有内容", "可以切换其他榜单或稍后重试。")
             }
-            state.discoverRankHasMore && entries.isNotEmpty() -> item(key = "discover_rank_more") {
+            state.discoverRankHasMore && entries.isNotEmpty() -> item(key = "discover_rank_more", span = { GridItemSpan(maxLineSpan) }) {
                 LaunchedEffect(state.discoverRankBoardId, entries.size, state.discoverRankHasMore) {
                     model.loadMoreDiscoverRank()
                 }
@@ -291,7 +323,7 @@ private fun DiscoverRankList(
             }
         }
         if (!state.discoverRankLoading && !state.discoverRankHasMore && entries.isNotEmpty() && state.discoverRankError == null) {
-            item(key = "discover_rank_end") {
+            item(key = "discover_rank_end", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     "已经到底了",
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -301,5 +333,6 @@ private fun DiscoverRankList(
                 )
             }
         }
+    }
     }
 }

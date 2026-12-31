@@ -211,7 +211,7 @@ internal fun CinemaDetailScreen(
         // A portrait-height measurement would clamp both landscape scroll positions.
         val wide = isWideLayout() && maxWidth >= maxHeight
         val posterWidth = if (wide) (maxHeight * .26f).coerceIn(92.dp, 124.dp) else 120.dp
-        CinemaDetailContent(state, model, accountModel, rootTag, wide, posterWidth)
+        CinemaDetailContent(state, model, accountModel, rootTag, wide, posterWidth, maxWidth)
     }
 }
 
@@ -223,6 +223,7 @@ private fun CinemaDetailContent(
     rootTag: String,
     wide: Boolean,
     posterWidth: Dp,
+    pageWidth: Dp,
 ) {
     val card = state.selectedCard ?: return
     val detail = state.detail
@@ -312,6 +313,7 @@ private fun CinemaDetailContent(
                 detail = detail,
                 episodePosition = state.episodePosition,
                 newAfter = following?.baseline,
+                wide = wide,
                 range = range,
                 reverseOrder = reverseOrder,
                 downloadedEpisodeIds = downloadedEpisodeIds,
@@ -622,20 +624,23 @@ private fun CinemaDetailContent(
     }
 
     if (wide) {
-        Row(Modifier.fillMaxSize().background(Canvas).testTag(rootTag)) {
-            Box(Modifier.weight(1f).fillMaxHeight()) { infoPane() }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(Muted.copy(alpha = .16f)))
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                state = wideEpisodeList,
-                contentPadding = PaddingValues(top = statusTop + 10.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                detailLoadState(state, model)
-                if (detail == null && state.loadingDetail) {
-                    item(key = "detail_episodes_skeleton") { DetailEpisodesSkeleton() }
+        BoxWithConstraints(Modifier.fillMaxSize().background(Canvas).testTag(rootTag)) {
+            val leftWidth = twoPaneDetailLeftWidth(maxWidth)
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(leftWidth).fillMaxHeight()) { infoPane() }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Muted.copy(alpha = .16f)))
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    state = wideEpisodeList,
+                    contentPadding = PaddingValues(top = statusTop + 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    detailLoadState(state, model)
+                    if (detail == null && state.loadingDetail) {
+                        item(key = "detail_episodes_skeleton") { DetailEpisodesSkeleton() }
+                    }
+                    episodes()
                 }
-                episodes()
             }
         }
     } else {
@@ -646,6 +651,9 @@ private fun CinemaDetailContent(
         SeriesReviewsOverlay(
             seriesId = detail.id, seriesTitle = title, landscape = wide, visible = reviewsOpen && pageActive,
             initialPage = state.reviewFirstPage, onDismiss = { reviewsOpen = false },
+            landscapePanelWidth = if (wide) {
+                (pageWidth - twoPaneDetailLeftWidth(pageWidth) - 1.dp).coerceAtLeast(0.dp)
+            } else null,
             pageLoader = { offset -> model.loadSeriesReviews(card.id, offset) },
         )
         if (downloadPickerOpen && pageActive && detail.episodes.isNotEmpty()) {
@@ -948,13 +956,14 @@ private fun DetailSummary(
 }
 
 /**
- * 选集：范围 Tab、正序 / 倒序与 6 列网格。竖屏作为主列表的分节，横屏放进右栏列表，
+ * 选集：范围 Tab、正序 / 倒序与网格。竖屏每段 30 集、每行 6 集；平板横屏每段 100 集、每行 10 集。
  * 两种布局共用这一份实现（避免复制两份选集网格）。
  */
 private fun LazyListScope.detailEpisodes(
     detail: DramaDetail,
     episodePosition: Int,
     newAfter: Int?,
+    wide: Boolean,
     range: Int,
     reverseOrder: Boolean,
     downloadedEpisodeIds: Set<String>,
@@ -965,8 +974,10 @@ private fun LazyListScope.detailEpisodes(
     onDownload: () -> Unit,
 ) {
     if (detail.episodes.isEmpty()) return
+    val rangeSize = if (wide) 100 else 30
+    val rowSize = if (wide) 10 else 6
     val orderedIndices = if (reverseOrder) detail.episodes.indices.reversed() else detail.episodes.indices.toList()
-    val ranges = orderedIndices.chunked(30)
+    val ranges = orderedIndices.chunked(rangeSize)
     val currentRange = if (range in ranges.indices) range
     else ranges.indexOfFirst { episodePosition in it }.coerceAtLeast(0)
 
@@ -1035,7 +1046,7 @@ private fun LazyListScope.detailEpisodes(
     }
 
     val activeIndices = ranges.getOrElse(currentRange) { emptyList() }
-    items(activeIndices.chunked(6), key = { "ep_row_${it.first()}_$reverseOrder" }) { row ->
+    items(activeIndices.chunked(rowSize), key = { "ep_row_${it.first()}_$reverseOrder" }) { row ->
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1076,7 +1087,7 @@ private fun LazyListScope.detailEpisodes(
                     }
                 }
             }
-            repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+            repeat(rowSize - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

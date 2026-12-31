@@ -61,26 +61,31 @@ internal fun LibraryOverview(
     model: HongguoViewModel,
     header: (@Composable () -> Unit)? = null,
 ) {
-    val wide = isWideLayout()
-    val columns = if (wide) 6 else 3
-    val listState = key(wide) { rememberLazyListState() }
-    val items = remember(state.history, state.following, state.chaseFavorites, columns) {
-        overviewItems(state.history, state.following, state.chaseFavorites, columns)
-    }
+    val listState = rememberLazyListState()
     val history = remember(state.history) { state.history.associateBy { it.card.id } }
     val following = remember(state.following) { state.following.associateBy { it.card.id } }
-    val visibleUpdateCount = remember(state.following, items.watching) {
-        val shown = items.watching.mapTo(HashSet()) { it.card.id }
-        state.following.count { it.newEpisodeCount > 0 && it.card.id !in shown }
-    }
-    val allUpdateCount = remember(state.following) { state.following.count { it.newEpisodeCount > 0 } }
     val error = state.libraryError ?: state.historyError ?: state.chaseFavoritesError
-    LazyColumn(
-        Modifier.fillMaxSize().testTag("overview_list"),
-        state = listState,
-        contentPadding = PaddingValues(bottom = 18.dp).plusNavClearance(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    AdaptiveGridWidth(
+        modifier = Modifier.fillMaxSize(),
+        horizontalPadding = 32.dp,
+        spacing = 10.dp,
+        minColumns = 3,
+        maxCellWidth = 170.dp,
+    ) { columns ->
+        val items = remember(state.history, state.following, state.chaseFavorites, columns) {
+            overviewItems(state.history, state.following, state.chaseFavorites, columns)
+        }
+        val visibleUpdateCount = remember(state.following, items.watching) {
+            val shown = items.watching.mapTo(HashSet()) { it.card.id }
+            state.following.count { it.newEpisodeCount > 0 && it.card.id !in shown }
+        }
+        val allUpdateCount = remember(state.following) { state.following.count { it.newEpisodeCount > 0 } }
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("overview_list"),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 18.dp).plusNavClearance(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         if (header != null) item(key = "library_tabs_header") { header() }
         if (error != null) item {
             Box(Modifier.padding(horizontal = 16.dp)) { FailurePanel(error, model::reloadLibrary, "overview_retry") }
@@ -133,6 +138,7 @@ internal fun LibraryOverview(
                 }
             }
         }
+    }
     }
 }
 

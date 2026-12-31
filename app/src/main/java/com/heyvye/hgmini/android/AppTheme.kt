@@ -100,6 +100,8 @@ internal object ThemePreferences {
     const val PLAYBACK_SPEED_STYLE = "playback_speed_style"
     /** The first channel in the order opens when the bottom library tab is tapped. */
     const val LIBRARY_TAB_ORDER = "library_tab_order"
+    /** 分类筛选页使用精选题材还是精细主题/设定/背景。 */
+    const val BROWSE_CONTENT_MODE = "browse_content_mode"
 }
 
 internal val AppTab.isLibrary get() = this in LibraryTabOrder.DEFAULT.tabs

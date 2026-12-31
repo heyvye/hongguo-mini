@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -345,7 +346,6 @@ internal fun NewDramaCalendarScreen(
                 )
             }
         } else {
-            val columns = 3
             val showLead = !wide && tab == CalendarTab.TODAY && feed.items.isNotEmpty()
             val leadCard = if (showLead) feed.items.first() else null
             val gridCards = if (showLead) feed.items.drop(1) else feed.items
@@ -361,6 +361,13 @@ internal fun NewDramaCalendarScreen(
                 lastVisibleIndex = { gridState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1 },
                 totalItems = { gridState.layoutInfo.totalItemsCount },
             )
+            AdaptiveGridWidth(
+                modifier = Modifier.fillMaxSize(),
+                horizontalPadding = 32.dp,
+                spacing = 10.dp,
+                minColumns = 3,
+                maxCellWidth = 170.dp,
+            ) { columns ->
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = gridState,
@@ -466,12 +473,14 @@ internal fun NewDramaCalendarScreen(
                     }
                 }
             }
+            }
         }
     }
     if (wide) {
-        Box(Modifier.fillMaxSize().background(Canvas).testTag("new_drama_calendar_screen")) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Canvas).testTag("new_drama_calendar_screen")) {
+            val leftWidth = twoPaneLeftWidth(maxWidth)
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                Column(Modifier.width(leftWidth).fillMaxHeight().verticalScroll(rememberScrollState())) {
                     header()
                     genreStrip()
                     if (tab == CalendarTab.TODAY) {

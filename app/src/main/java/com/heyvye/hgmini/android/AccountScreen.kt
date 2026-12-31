@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -460,23 +461,36 @@ internal fun AccountScreen(
 
     Row(Modifier.fillMaxSize().background(Canvas)) {
         if (wide) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val leftWidth = twoPaneLeftWidth(maxWidth)
+            Row(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = identityList,
-                modifier = Modifier.weight(1f).fillMaxHeight().testTag("account_wide_identity"),
+                modifier = Modifier.width(leftWidth).fillMaxHeight().testTag("account_wide_identity"),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 identityItems()
                 if (signedIn) historySpotlight()
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(Line))
-        }
-        LazyColumn(
-            state = if (wide) rightList else portraitList,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("account_screen"),
-            contentPadding = PaddingValues(top = if (wide) landscapeTop(extra = 8.dp) else 0.dp, bottom = 28.dp),
-        ) {
-            if (!wide) identityItems()
-            contentItems()
+            LazyColumn(
+                state = rightList,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("account_screen"),
+                contentPadding = PaddingValues(top = landscapeTop(extra = 8.dp), bottom = 28.dp),
+            ) {
+                contentItems()
+            }
+            }
+            }
+        } else {
+            LazyColumn(
+                state = portraitList,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("account_screen"),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 28.dp),
+            ) {
+                identityItems()
+                contentItems()
+            }
         }
     }
 

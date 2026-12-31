@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +56,7 @@ internal fun CategoryDramaCard(
     card: DramaCard,
     modifier: Modifier = Modifier,
     badge: String? = null,
+    rankOverlay: String? = null,
     metaText: String? = null,
     actionLabel: String = "播放",
     actionIcon: ImageVector = AppIcons.PlayFilled,
@@ -66,14 +68,16 @@ internal fun CategoryDramaCard(
     onOpen: (() -> Unit)? = null,
     onAction: () -> Unit,
 ) {
-    val posterHeight = 78.dp / DramaPosterRatio
+    val tablet = isTabletLayout()
+    val posterWidth = if (tablet) 96.dp else 78.dp
+    val posterHeight = posterWidth / DramaPosterRatio
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val titleStyle = TextStyle(color = Ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
     val actionTextStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
     val content: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
-            val contentWidth = (maxWidth - 78.dp - 12.dp).coerceAtLeast(0.dp)
+            val contentWidth = (maxWidth - posterWidth - 12.dp).coerceAtLeast(0.dp)
             val titleLayout = remember(card.title, contentWidth, density) {
                 textMeasurer.measure(
                     text = AnnotatedString(card.title),
@@ -162,7 +166,7 @@ internal fun CategoryDramaCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier
-                        .width(78.dp)
+                        .width(posterWidth)
                         .aspectRatio(DramaPosterRatio)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Cream),
@@ -179,6 +183,23 @@ internal fun CategoryDramaCard(
                         ) {
                             Text(badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                    if (!rankOverlay.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))),
+                        )
+                        Text(
+                            text = rankOverlay,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 Column(Modifier.weight(1f).height(posterHeight)) {

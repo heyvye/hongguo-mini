@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +34,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,8 +103,8 @@ internal fun DiscoverScreen(state: HongguoUiState, model: HongguoViewModel, layo
             label = "discover_genre_$i",
         )
     }
-    val header: @Composable (Boolean) -> Unit = { stacked ->
-        DiscoverSharedHeader(state, model, layout, index, emphasis, stacked) { showFilters = true }
+    val header: @Composable (Boolean, Boolean) -> Unit = { stacked, filterTopOnly ->
+        DiscoverSharedHeader(state, model, layout, index, emphasis, stacked, filterTopOnly) { showFilters = true }
     }
     Box(
         Modifier.fillMaxSize().channelSwipe(
@@ -112,9 +118,9 @@ internal fun DiscoverScreen(state: HongguoUiState, model: HongguoViewModel, layo
     ) {
         // Reset only the results' scroll state on genre changes. Keep the header mounted while it animates.
         when (layout) {
-            AppThemeStyle.IMMERSIVE -> ImmersiveTheater(state, model, header)
+            AppThemeStyle.IMMERSIVE -> ImmersiveTheater(state, model) { stacked -> header(stacked, false) }
             AppThemeStyle.CARDS -> CardsDiscover(state, model, header)
-            AppThemeStyle.WARM -> CategoryScreen(state, model, header)
+            AppThemeStyle.WARM -> CategoryScreen(state, model) { stacked -> header(stacked, false) }
         }
     }
     if (showFilters) {
@@ -178,6 +184,7 @@ private fun DiscoverSharedHeader(
     genreIndex: Int,
     emphasis: List<State<Float>>,
     stacked: Boolean,
+    filterTopOnly: Boolean,
     onOpenFilters: () -> Unit,
 ) {
     val (_, genreTagPrefix, filterTag) = when (layout) {
@@ -185,7 +192,9 @@ private fun DiscoverSharedHeader(
         AppThemeStyle.IMMERSIVE -> Triple("theater_", "theater_genre_", "theater_filters")
         AppThemeStyle.CARDS -> Triple("cards_discover_", "cards_genre_", "cards_filters")
     }
-    val appliedCount = state.browseApplied.options.values.count { it.isNotBlank() }
+    val appliedCount = browseAppliedCount(state.browseApplied)
+    val curatedQuick = state.browseApplied.contentMode == BrowseContentMode.CURATED
+    var modeMenuOpen by remember { mutableStateOf(false) }
     val quickGroup = state.filterGroups.firstOrNull { it.key == "theme" }
         ?: state.filterGroups.firstOrNull { it.key == "sort" }
         ?: state.filterGroups.firstOrNull()
@@ -196,7 +205,7 @@ private fun DiscoverSharedHeader(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -207,6 +216,44 @@ private fun DiscoverSharedHeader(
                 Icon(AppIcons.ArrowBack, "返回发现", tint = Ink)
             }
             Text("分类筛选", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(
+                    onClick = { modeMenuOpen = true },
+                    modifier = Modifier.size(40.dp).testTag("browse_mode_menu"),
+                ) {
+                    Icon(AppIcons.Settings, "筛选方式", tint = Ink)
+                }
+                DropdownMenu(
+                    expanded = modeMenuOpen,
+                    onDismissRequest = { modeMenuOpen = false },
+                    containerColor = CardSurface,
+                ) {
+                    BrowseContentMode.entries.forEach { mode ->
+                        val current = state.browseDraft.contentMode == mode
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    mode.label,
+                                    color = Ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            onClick = {
+                                modeMenuOpen = false
+                                if (!current) model.setBrowseContentMode(mode)
+                            },
+                            trailingIcon = if (current) {
+                                {
+                                    Icon(AppIcons.Check, null, tint = Orange, modifier = Modifier.size(18.dp))
+                                }
+                            } else null,
+                            modifier = Modifier.testTag("browse_mode_${mode.key}"),
+                        )
+                    }
+                }
+            }
         }
         Row(
             modifier = Modifier
@@ -258,7 +305,27 @@ private fun DiscoverSharedHeader(
         }
 
         val quickChips: @Composable () -> Unit = {
-            if (quickGroup != null) {
+            if (curatedQuick) {
+                EditorialTagChip(
+                    label = "全部",
+                    selected = state.browseApplied.channel.isBlank(),
+                    tag = "discover_quick_curated_all",
+                ) {
+                    model.selectCuratedChannel("")
+                    model.applyBrowse()
+                }
+                curatedQuickChannels(state.curatedChannels, state.browseApplied.channel).forEach { channel ->
+                    val on = state.browseApplied.channel == channel.id
+                    EditorialTagChip(
+                        label = channel.label,
+                        selected = on,
+                        tag = "discover_quick_curated_${channel.id}",
+                    ) {
+                        model.selectCuratedChannel(if (on) "" else channel.id)
+                        model.applyBrowse()
+                    }
+                }
+            } else if (quickGroup != null) {
                 EditorialTagChip(
                     label = "全部",
                     selected = quickSelected.isBlank(),
@@ -281,7 +348,9 @@ private fun DiscoverSharedHeader(
             }
         }
 
-        if (stacked) {
+        if (filterTopOnly) {
+            // 平板筛选页：标题和类型切换在此结束，完整筛选表单由页面单独摆放，底部按钮才能固定。
+        } else if (stacked) {
             // Landscape shows these in wrapped rows; use a tighter vertical rhythm than the default 48dp touch target.
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 38.dp) {
                 FlowRow(
@@ -308,6 +377,68 @@ private fun DiscoverSharedHeader(
                 }
                 filterButton()
             }
+        }
+    }
+}
+
+/** 平板宽屏分类筛选页左栏：筛选组可滚动，重置/查看结果固定在底部，组名与候选项同一行。 */
+@Composable
+internal fun EmbeddedFilterPanel(state: HongguoUiState, model: HongguoViewModel, modifier: Modifier = Modifier) {
+    val curated = state.browseDraft.contentMode == BrowseContentMode.CURATED
+    Column(modifier.fillMaxWidth().testTag("page_filter_panel")) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (state.filtersLoading) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Orange)
+                    Text("正在读取可选条件…", color = Muted, fontSize = 13.sp)
+                }
+            }
+            state.filtersError?.let { error ->
+                FailurePanel(error, model::reloadFilters, "page_filter_retry")
+            }
+            if (curated) {
+                CuratedChannelBlock(
+                    channels = state.curatedChannels,
+                    selectedChannel = state.browseDraft.channel,
+                    tagPrefix = "page",
+                    onSelect = model::selectCuratedChannel,
+                )
+                FilterGroupRows(
+                    groups = state.filterGroups.filter { it.key !in CURATED_DETAIL_KEYS },
+                    selected = state.browseDraft.options,
+                    tagPrefix = "page_filter",
+                    onSelect = model::selectFilter,
+                )
+            } else {
+                FilterGroupRows(
+                    groups = state.filterGroups,
+                    selected = state.browseDraft.options,
+                    tagPrefix = "page_filter",
+                    onSelect = model::selectFilter,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = { model.resetBrowse() },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("page_filter_reset"),
+            ) { Text("重置", color = Ink) }
+            Button(
+                onClick = { model.applyBrowse() },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("page_filter_apply"),
+            ) { Text("查看结果") }
         }
     }
 }

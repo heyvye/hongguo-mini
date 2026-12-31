@@ -17,8 +17,12 @@ import javax.net.ssl.SSLException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -177,7 +181,8 @@ data class PreparedVideo(
 
 class DramaRepository {
     private val feedSessions = mutableMapOf<HomeFeed, Pair<String, String>>()
-    private val browseSessions = mutableMapOf<String, String>()
+    private val filtersCache = mutableMapOf<String, List<FilterGroup>>()
+    private val browsePagers = mutableMapOf<BrowseSelection, BrowsePager>()
     private val rankSessions = mutableMapOf<RankBoard, Pair<Int, String>>()
     private val upcomingSessions = mutableMapOf<String, Pair<Int, String>>()
     private val calendarSessions = mutableMapOf<String, String>()
@@ -218,43 +223,129 @@ class DramaRepository {
         for (i in 0 until arr.length()) {
             val group = arr.optJSONObject(i) ?: continue
             val key = group.optString("key")
-            val label = group.optString("label")
+            val label = group.optString("label").replace("上架时间", "上架")
             val options = mutableListOf<FilterOption>()
             val opts = group.optJSONArray("options") ?: JSONArray()
             for (j in 0 until opts.length()) {
                 val opt = opts.optJSONObject(j) ?: continue
                 val id = opt.optString("id")
-                val name = opt.optString("label")
+                val name = opt.optString("label").replace("上架时间", "上架")
                 if (name.isBlank()) continue
                 options += FilterOption(id, name)
             }
-            if (options.isNotEmpty()) groups += FilterGroup(key, label.ifBlank { key }, options)
+            if (options.isNotEmpty()) groups += FilterGroup(key, label.ifBlank { key }.replace("上架时间", "上架"), options)
         }
+        filtersCache[normalizeGenre(genre)] = groups
         groups
     }
 
-    suspend fun browse(selection: BrowseSelection, offset: Int, seenIds: List<String>): DramaPage =
-        runInterruptible(Dispatchers.IO) {
-            val start = offset.coerceAtLeast(0)
-            val genre = normalizeGenre(selection.genre)
-            val sessionKey = genre + "|" + DiscoveryMapper.options(selection).entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" }
-            val selected = JSONObject()
-            for ((key, value) in DiscoveryMapper.options(selection)) selected.put(key, value)
-            val params = JSONObject()
-                .put("genre", genre)
-                .put("selected", selected)
-                .put("offset", start)
-                .put("limit", DiscoveryMapper.PAGE_SIZE)
-                .put("session", if (start == 0) "" else browseSessions[sessionKey].orEmpty())
-                .put("filterIds", JSONArray(DiscoveryMapper.seenTail(seenIds)))
-            val data = CoreClient.callBlocking("landpage.list", params)
-            val session = data.optString("session", "")
-            browseSessions[sessionKey] = session
-            val items = parseCards(data.optJSONArray("items"))
-            val next = data.optInt("next", start + items.size).coerceAtLeast(start + items.size)
-            val more = data.optBoolean("more", false) && items.isNotEmpty()
-            DramaPage(items, more, next)
+    /**
+     * 分类筛选取数。精细模式与无栏目精选题材走单查询；“精选题材”的一个栏目可能对应多个
+     * 条件查询，由宿主端合并分页器统一去重并按页返回。
+     */
+    suspend fun browse(selection: BrowseSelection, offset: Int, seenIds: List<String>): DramaPage = coroutineScope {
+        val start = offset.coerceAtLeast(0)
+        val genre = normalizeGenre(selection.genre)
+        val normalized = selection.copy(genre = genre)
+        val rawGroups = filtersCache[genre] ?: filters(genre)
+        val queries = buildBrowseQueries(normalized, rawGroups)
+        val pager = if (start == 0) {
+            browsePagers.clear()
+            BrowsePager(queries, seenIds).also { browsePagers[normalized] = it }
+        } else {
+            browsePagers[normalized] ?: BrowsePager(queries, seenIds).also { browsePagers[normalized] = it }
         }
+        val items = pager.loadPage(DiscoveryMapper.PAGE_SIZE, 4)
+        DramaPage(items, pager.hasMore(), start + items.size)
+    }
+
+    private class BrowseStream(
+        val genre: String,
+        val selected: Map<String, String>,
+        var cursor: Int = 0,
+        var session: String = "",
+        var more: Boolean = true,
+        val queue: ArrayDeque<DramaCard> = ArrayDeque(),
+    )
+
+    private inner class BrowsePager(queries: List<BrowseQuery>, initialSeen: List<String>) {
+        private val streams = queries.map { BrowseStream(normalizeGenre(it.genre), it.selected) }
+        private val seen = LinkedHashSet<String>(initialSeen)
+
+        fun hasMore(): Boolean = streams.any { it.more || it.queue.isNotEmpty() }
+
+        private fun drain(out: MutableList<DramaCard>, want: Int) {
+            var progressed = true
+            while (out.size < want && progressed) {
+                progressed = false
+                for (stream in streams) {
+                    if (out.size >= want) break
+                    val next = stream.queue.removeFirstOrNull() ?: continue
+                    out += next
+                    progressed = true
+                }
+            }
+        }
+
+        suspend fun loadPage(want: Int, maxRounds: Int): List<DramaCard> {
+            val out = mutableListOf<DramaCard>()
+            if (streams.isEmpty()) return out
+            drain(out, want)
+            var rounds = 0
+            var lastError: Throwable? = null
+            while (out.size < want && rounds < maxRounds && hasMore()) {
+                val failedThisCall = HashSet<BrowseStream>()
+                val active = streams.filter { it.more && it.queue.isEmpty() && it !in failedThisCall }
+                if (active.isEmpty()) break
+                val remaining = want - out.size
+                val per = maxOf(4, minOf(18, (remaining + active.size - 1) / active.size + 2))
+                val filterIds = JSONArray(DiscoveryMapper.seenTail(seen.toList()))
+                val results = coroutineScope {
+                    active.map { stream ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                val selected = JSONObject()
+                                stream.selected.forEach { (key, value) -> selected.put(key, value) }
+                                val params = JSONObject()
+                                    .put("genre", stream.genre)
+                                    .put("selected", selected)
+                                    .put("offset", stream.cursor)
+                                    .put("limit", per)
+                                    .put("session", if (stream.cursor == 0) "" else stream.session)
+                                    .put("filterIds", filterIds)
+                                CoreClient.callBlocking("landpage.list", params)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                var anySuccess = false
+                results.forEachIndexed { index, result ->
+                    val stream = active[index]
+                    val data = result.getOrNull()
+                    if (data == null) {
+                        failedThisCall += stream
+                        lastError = result.exceptionOrNull()
+                        return@forEachIndexed
+                    }
+                    anySuccess = true
+                    val parsed = parseCards(data.optJSONArray("items"))
+                    val next = data.optInt("next", stream.cursor + parsed.size).coerceAtLeast(stream.cursor + parsed.size)
+                    stream.cursor = next
+                    stream.session = data.optString("session", stream.session)
+                    stream.more = data.optBoolean("more", false) && parsed.isNotEmpty()
+                    parsed.forEach { card -> if (seen.add(card.id)) stream.queue.addLast(card) }
+                }
+                drain(out, want)
+                rounds++
+                if (out.size >= want) break
+                if (!anySuccess) {
+                    if (out.isEmpty() && lastError != null) throw lastError!!
+                    break
+                }
+            }
+            return out
+        }
+    }
 
     suspend fun calendarPage(
         genre: String, recent14: Boolean, offset: Int, seenIds: List<String>,

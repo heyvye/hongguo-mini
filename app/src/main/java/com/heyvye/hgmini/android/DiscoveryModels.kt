@@ -27,9 +27,21 @@ internal val HomeFeed.recommendBoard: String
         else -> "ranklist_hot_sc"
     }
 
+enum class BrowseContentMode(val key: String, val label: String) {
+    CURATED("curated", "精选题材"),
+    DETAILED("detailed", "精细主题/设定/背景");
+
+    companion object {
+        fun fromKey(key: String?): BrowseContentMode =
+            entries.firstOrNull { it.key == key } ?: CURATED
+    }
+}
+
 data class BrowseSelection(
     val genre: String = "comic_series",
     val options: Map<String, String> = emptyMap(),
+    val contentMode: BrowseContentMode = BrowseContentMode.CURATED,
+    val channel: String = "",
 )
 
 data class FilterOption(val id: String, val label: String)

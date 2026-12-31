@@ -191,16 +191,6 @@ internal fun ImmersiveHome(
                 Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                state.history.firstOrNull()?.let { entry ->
-                    OutlinedButton(onClick = {
-                        val resume = model.immersiveHistoryFor(entry.card.id) ?: entry
-                        val media = model.immersivePlayback.takeForFeed(entry.card.id, state.historyOwnerId, state.playbackQuality)
-                        model.playFromPreview(entry.card, resume, media = media)
-                    },
-                        modifier = Modifier.testTag("immersive_loading_continue")) {
-                        Text("继续观看 · ${entry.card.title}", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                     Text(state.bingeFeed.loadingLabel, Modifier.padding(start = 12.dp), color = Color.White.copy(alpha = .8f), fontSize = 14.sp)
@@ -1172,23 +1162,26 @@ private fun TheaterTopFiveRail(ranked: List<DramaCard>, model: HongguoViewModel,
 /** Filter groups in a sheet; shared by 剧场 (B) and 发现 (C). Applying closes the sheet. */
 @Composable
 internal fun FilterSheetContent(state: HongguoUiState, model: HongguoViewModel, onDone: () -> Unit) {
+    val curated = state.browseDraft.contentMode == BrowseContentMode.CURATED
     Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 20.dp)
-        .verticalScroll(rememberScrollState()).testTag("filter_sheet"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .verticalScroll(rememberScrollState()).testTag("filter_sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("筛选", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (state.filtersLoading) DarkLoading("正在读取可选条件…")
         state.filtersError?.let { FailurePanel(it, model::reloadFilters, "retry_filters") }
-        state.filterGroups.forEach { group ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(group.label, color = Muted, fontSize = 13.sp)
-                val selected = state.browseDraft.options[group.key].orEmpty()
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    group.options.forEach { option ->
-                        DarkChip(option.label, if (option.id.isBlank()) selected.isBlank() else selected == option.id,
-                            "sheet_filter_${group.key}_${option.id}") { model.selectFilter(group.key, option.id) }
-                    }
-                }
-            }
+        if (curated) {
+            CuratedChannelBlock(
+                channels = state.curatedChannels,
+                selectedChannel = state.browseDraft.channel,
+                tagPrefix = "sheet",
+                onSelect = model::selectCuratedChannel,
+            )
         }
+        FilterGroupRows(
+            groups = if (curated) state.filterGroups.filter { it.key !in CURATED_DETAIL_KEYS } else state.filterGroups,
+            selected = state.browseDraft.options,
+            tagPrefix = "sheet_filter",
+            onSelect = model::selectFilter,
+        )
         Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { model.resetBrowse(); onDone() }, shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("sheet_reset")) { Text("重置", color = Ink) }
