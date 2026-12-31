@@ -25,6 +25,8 @@
 
 ## 界面预览
 
+### 手机界面预览
+
 <table>
   <tr>
     <td colspan="2" align="center"><img src="docs/images/home.jpg" width="210" alt="首页"><br><sub>首页</sub></td>
@@ -36,11 +38,20 @@
     <td colspan="3" align="center"><img src="docs/images/calendar-landscape.jpg" width="420" alt="横屏上新日历"><br><sub>横屏上新日历</sub></td>
   </tr>
   <tr>
-    <td colspan="3" align="center"><img src="docs/images/tablet-category-filter.jpg" width="420" alt="平板分类筛选页"><br><sub>平板 · 分类筛选（精选题材）</sub></td>
+    <td colspan="6" align="center"><img src="docs/images/player-landscape.jpg" width="860" alt="横屏播放页"><br><sub>横屏播放 · 完整控制栏</sub></td>
+  </tr>
+</table>
+
+### 平板界面预览
+
+<table>
+  <tr>
     <td colspan="3" align="center"><img src="docs/images/tablet-home.jpg" width="420" alt="平板首页"><br><sub>平板 · 首页</sub></td>
+    <td colspan="3" align="center"><img src="docs/images/tablet-category-filter.jpg" width="420" alt="平板分类筛选页"><br><sub>平板 · 分类筛选（精选题材）</sub></td>
   </tr>
   <tr>
-    <td colspan="6" align="center"><img src="docs/images/player-landscape.jpg" width="860" alt="横屏播放页"><br><sub>横屏播放 · 完整控制栏</sub></td>
+    <td colspan="3" align="center"><img src="docs/images/tablet-detail-reviews.jpg" width="420" alt="平板详情剧评"><br><sub>平板 · 详情与剧评</sub></td>
+    <td colspan="3" align="center"><img src="docs/images/tablet-library.jpg" width="420" alt="平板片单概览"><br><sub>平板 · 片单概览</sub></td>
   </tr>
 </table>
 
@@ -73,7 +84,7 @@
 
 ### 分类筛选与搜索
 
-- 分类筛选支持「精选题材」与「精细主题/设定/背景」两种筛选方式，可随时切换，并支持漫剧、AI剧、真人剧及排序等条件。
+- 分类筛选支持两种方式，并可随时切换：「精选题材」将原始分类重新排列组合成更易用的题材组合，降低多条件筛选成本；「精细主题/设定/背景」保留细粒度条件。同时支持漫剧、AI剧、真人剧及排序等筛选。
 - 搜索支持联想、热门搜剧榜、最近搜索与结果列表。
 
 ### 详情与剧评
