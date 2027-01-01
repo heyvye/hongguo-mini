@@ -173,6 +173,12 @@ internal class ImmersivePlaybackHandoff {
         private set
     var surfaceFraming by mutableStateOf<PlayerFraming?>(null)
         private set
+    /** 正式播放页明确接管为全屏共享画面；此时 viewport == null 是正常全屏，不是待同步状态。 */
+    var surfaceFullViewport by mutableStateOf(false)
+        private set
+    /** 上一次刷剧/评论页的有效视口；feed 视口同步中的短暂空档用它兜底，避免全屏铺开漏到侧栏。 */
+    var lastFeedViewport: Rect? by mutableStateOf(null)
+        private set
     var feedOffsetY by mutableStateOf<(() -> Int)?>(null)
         private set
 
@@ -198,6 +204,8 @@ internal class ImmersivePlaybackHandoff {
         surfaceViewport = null
         surfaceAspectMode = PlayerAspectMode.FIT
         surfaceFraming = null
+        surfaceFullViewport = false
+        lastFeedViewport = null
         surfaceHasFrame = false
         surfacePlayer = player
         surfaceCardId = cardId
@@ -222,6 +230,8 @@ internal class ImmersivePlaybackHandoff {
         surfaceViewport = bounds
         surfaceFraming = null
         surfaceAspectMode = aspectMode
+        surfaceFullViewport = false
+        if (bounds != null) lastFeedViewport = bounds
     }
 
     fun updateSurfaceViewport(player: ExoPlayer, bounds: Rect?, framing: PlayerFraming) {
@@ -230,6 +240,8 @@ internal class ImmersivePlaybackHandoff {
         surfaceViewport = bounds
         surfaceFraming = framing
         surfaceAspectMode = framing.resizeMode
+        surfaceFullViewport = bounds == null
+        if (bounds != null) lastFeedViewport = bounds
     }
 
     fun detachSurface(player: ExoPlayer) {
@@ -240,6 +252,8 @@ internal class ImmersivePlaybackHandoff {
         surfaceViewport = null
         surfaceFraming = null
         surfaceAspectMode = PlayerAspectMode.FIT
+        surfaceFullViewport = false
+        lastFeedViewport = null
         surfaceHasFrame = false
     }
 
@@ -326,6 +340,8 @@ internal class ImmersivePlaybackHandoff {
         val media = returned
         returned = null
         route = null
+        surfaceFullViewport = false
+        lastFeedViewport = null
         media?.let(::releaseMedia)
     }
 }
@@ -970,7 +986,8 @@ internal fun ImmersiveVideoHost(handoff: ImmersivePlaybackHandoff, content: @Com
         handoff.hostBoundsInRoot = Rect(it.positionInRoot(), it.size.toSize())
     },
         contentAlignment = Alignment.TopStart) {
-        val viewport = handoff.surfaceViewport
+        val fullViewport = handoff.surfaceFullViewport
+        val viewport = if (fullViewport) null else handoff.surfaceViewport ?: handoff.lastFeedViewport
         val size = if (viewport == null) Modifier.fillMaxSize() else with(density) {
             Modifier.requiredSize(viewport.width.toDp(), viewport.height.toDp())
         }
@@ -997,11 +1014,6 @@ internal fun ImmersiveVideoHost(handoff: ImmersivePlaybackHandoff, content: @Com
                         handoff = handoff,
                         aspectMode = framing.resizeMode,
                     )
-                }
-                // Keep the PlayerView mounted while the feed/player viewport is being re-synced, but do not
-                // let its full-screen fallback placement leak through the landscape rail gutter.
-                if (viewport == null) {
-                    Box(Modifier.fillMaxSize().background(Color.Black))
                 }
             }
         }

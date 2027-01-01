@@ -102,8 +102,8 @@ data class HongguoUiState(
     /** 首页 feed 频道（真人剧 / 漫剧 / 推荐）。 */
     val homeFeed: HomeFeed = HomeFeed.GUESS,
     val home: FeedState = FeedState(),
-    /** 刷剧保留原 feed 推荐流，与首页区分开。 */
-    val bingeFeed: HomeFeed = HomeFeed.GUESS,
+    /** 刷剧顶部下拉选择：体裁与播放单。 */
+    val bingeSelection: BingeSelection = BingeSelection(),
     val binge: FeedState = FeedState(),
     val category: FeedState = FeedState(),
     val browseDraft: BrowseSelection = BrowseSelection(),
@@ -252,10 +252,15 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     private val initialBrowseMode = BrowseContentMode.fromKey(
         preferences.getString(ThemePreferences.BROWSE_CONTENT_MODE, null),
     )
+    private val initialBingeSelection = BingeSelection(
+        genre = BingeGenre.fromKey(preferences.getString(ThemePreferences.BINGE_GENRE, null)),
+        playlist = BingePlaylist.fromKey(preferences.getString(ThemePreferences.BINGE_PLAYLIST, null)),
+    )
     private val mutableState = MutableStateFlow(HongguoUiState(
         query = "",
         browseDraft = BrowseSelection(contentMode = initialBrowseMode),
         browseApplied = BrowseSelection(contentMode = initialBrowseMode),
+        bingeSelection = initialBingeSelection,
         // Seed from the last cached account history so 继续观看 renders complete on the first frame.
         history = accounts.state.value.history,
         historyOwnerId = accounts.state.value.profile?.id,
@@ -340,13 +345,12 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     private var bingeJob: Job? = null
     private val homeBoardSessions = mutableMapOf<HomeFeed, String>()
     private var lastViewedHomeCardId: String? = null
-    private var lastViewedHomeFeed: HomeFeed? = null
+    private var lastViewedBingeSelection: BingeSelection? = null
     private var lastViewedHomeCardAt = 0L
-    private var guessPager: GuessFeedPager? = null
     private val historyDirectory = application.filesDir.resolve("recommendations")
     private val recommendationHistory = RecommendationHistory(historyDirectory)
-    private val channelPager = HomeChannelPager(recommendationHistory, accounts::recommendations)
-    private var channelOwner: String? = null
+    private val bingeController = BingeFeedController(recommendationHistory)
+    private var bingeHistoryKey: String? = null
     private var homeGuessPager: GuessFeedPager? = null
     private val homeChannelPager = HomeChannelPager(recommendationHistory, accounts::recommendations)
     private var homeChannelOwner: String? = null
@@ -832,10 +836,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         viewModelScope.launch {
             // Changing owner also changes which recent IDs the feed channels can use.
             accounts.state.map { accounts.ownerKey }.distinctUntilChanged().collect { owner ->
-                val feed = state.value.bingeFeed
-                val pager = guessPager
-                if (feed == HomeFeed.GUESS && pager != null && pager.owner != owner ||
-                    channelPager.supports(feed) && channelOwner != owner) refreshBinge()
+                val selection = state.value.bingeSelection
+                if (selection.playlist == BingePlaylist.RECOMMEND && bingeHistoryKey != null &&
+                    accounts.recommendationHistoryKey(owner) != bingeHistoryKey) refreshBinge()
                 val homeFeed = state.value.homeFeed
                 val homePager = homeGuessPager
                 if (homeFeed == HomeFeed.GUESS && homePager != null && homePager.owner != owner ||
@@ -862,19 +865,20 @@ class HongguoViewModel internal constructor(application: Application, castTransp
     }
 
     internal fun onHomeCardsVisible(feed: HomeFeed, ids: List<String>, binge: Boolean = false) {
-        val currentFeed = if (binge) state.value.bingeFeed else state.value.homeFeed
+        if (binge) return
+        val currentFeed = state.value.homeFeed
         if (currentFeed != feed || ids.isEmpty()) return
-        if (feed == HomeFeed.GUESS) (if (binge) guessPager else homeGuessPager)?.onVisible(ids)
-        else (if (binge) channelPager else homeChannelPager).onVisible(feed, ids)
+        if (feed == HomeFeed.GUESS) homeGuessPager?.onVisible(ids)
+        else homeChannelPager.onVisible(feed, ids)
     }
 
     /** 刷剧队列的当前页切换：记录冷却/最近观看，供 feed.page 去重。 */
     internal fun onHomeCardViewed(cardId: String) {
         if (cardId.isBlank()) return
-        val feed = state.value.bingeFeed
+        val selection = state.value.bingeSelection
         val now = android.os.SystemClock.elapsedRealtime()
-        if (feed != lastViewedHomeFeed) {
-            lastViewedHomeFeed = feed
+        if (selection != lastViewedBingeSelection) {
+            lastViewedBingeSelection = selection
             lastViewedHomeCardId = cardId
             lastViewedHomeCardAt = now
         } else {
@@ -885,7 +889,7 @@ class HongguoViewModel internal constructor(application: Application, castTransp
             lastViewedHomeCardAt = now
             if (previous != null) markFeedConsumed(previous, skipped = elapsed in 1 until 5000L)
         }
-        if (feed != HomeFeed.GUESS) return
+        if (selection.genre != BingeGenre.ALL || selection.playlist != BingePlaylist.RECOMMEND) return
         val items = state.value.binge.items
         if (items.size <= 1) return
         persistUnviewedHomeCache(accounts.ownerKey, items)
@@ -1094,10 +1098,22 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         return pager.next(autoContinueEmpty = !append && !retryEmpty)
     }
 
-    fun selectBingeFeed(feed: HomeFeed) {
-        if (feed !in BingeFeedOrder) return
-        if (state.value.bingeFeed == feed && (state.value.binge.loaded || state.value.binge.loading)) return
-        mutableState.update { it.copy(bingeFeed = feed) }
+    fun selectBingeGenre(genre: BingeGenre) = selectBinge(
+        BingeSelection(genre = genre, playlist = state.value.bingeSelection.playlist),
+    )
+
+    fun selectBingePlaylist(playlist: BingePlaylist) = selectBinge(
+        BingeSelection(genre = state.value.bingeSelection.genre, playlist = playlist),
+    )
+
+    private fun selectBinge(next: BingeSelection) {
+        val current = state.value
+        if (next == current.bingeSelection && (current.binge.loaded || current.binge.loading)) return
+        preferences.edit()
+            .putString(ThemePreferences.BINGE_GENRE, next.genre.key)
+            .putString(ThemePreferences.BINGE_PLAYLIST, next.playlist.key)
+            .apply()
+        mutableState.update { it.copy(bingeSelection = next, binge = FeedState()) }
         refreshBinge()
     }
 
@@ -1106,81 +1122,43 @@ class HongguoViewModel internal constructor(application: Application, castTransp
 
     fun retryBinge() {
         if (state.value.binge.loading || state.value.binge.loadingMore) return
-        requestBinge(append = false, retry = true)
+        requestBinge(append = false)
     }
 
-    private fun requestBinge(append: Boolean, retry: Boolean = false) {
+    private fun requestBinge(append: Boolean) {
         val current = state.value
-        val guess = current.bingeFeed == HomeFeed.GUESS
-        val channel = channelPager.supports(current.bingeFeed)
         if (append && (current.binge.loading || current.binge.loadingMore || !current.binge.hasMore)) return
-        val ownerAtRequest = if (guess || channel) accounts.ownerKey else null
-        val samePager = guessPager?.let { it.owner == ownerAtRequest } == true
-        val continuing = append && (!guess || samePager) && (!channel || channelOwner == ownerAtRequest)
-        if (channel) channelOwner = ownerAtRequest
+        val selection = current.bingeSelection
+        val recommend = selection.playlist == BingePlaylist.RECOMMEND
+        val continuing = append && current.binge.loaded && current.binge.error == null
+        val previous = if (continuing) current.binge else FeedState()
         if (!continuing) clearRecommendationPreloads(includeSelected = true)
-        // 保留旧列表直到新数据到达，避免切频道时跳回顶部。
-        val keepPreviousItems = !append && current.binge.items.isNotEmpty()
-        val previous = if (continuing || keepPreviousItems) current.binge else FeedState()
-        val pagerPrevious = if (continuing) previous else FeedState()
-        val retryEmpty = retry && current.binge.items.isEmpty()
         val version = ++bingeVersion
         bingeJob?.cancel()
         mutableState.update { it.copy(binge = previous.copy(loading = !continuing, loadingMore = continuing, error = null)) }
         bingeJob = viewModelScope.launch {
-            var owner = ownerAtRequest
+            var owner = if (recommend) accounts.ownerKey else null
             val home = try {
-                if (guess || channel) {
-                    awaitRecommendationAccount(binge = true)
-                    owner = accounts.ownerKey
-                    if (owner != ownerAtRequest && previous.items.isNotEmpty()) {
-                        refreshBinge()
-                        return@launch
-                    }
-                }
-                val page = if (guess) {
-                    guessPage(continuing, owner, retryEmpty)
-                } else if (channel) {
-                    channelOwner = owner
-                    channelPager.page(current.bingeFeed, accounts.recommendationHistoryKey(owner), pagerPrevious, owner) {
-                        accounts.ownerKey == owner
-                    }
-                } else {
-                    repository.discover(current.bingeFeed, previous.nextOffset, previous.items.map { it.id })
-                }
+                if (recommend) awaitRecommendationAccount(binge = true)
+                if (recommend) owner = accounts.ownerKey
+                val historyKey = accounts.recommendationHistoryKey(owner)
+                bingeHistoryKey = historyKey
+                val page = bingeController.page(selection, historyKey, append = continuing)
                 mergePage(previous, page, continuing)
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 previous.copy(items = previous.items, loading = false, loadingMore = false, loaded = true,
-                    error = readableFailure(error, if (guess) "加载推荐" else "加载首页"))
+                    error = readableFailure(error, "加载刷剧"))
             }
             if (version != bingeVersion || !currentCoroutineContext().isActive) return@launch
-            if ((guess || channel) && owner != accounts.ownerKey) refreshBinge()
-            else {
-                if (state.value.bingeFeed == current.bingeFeed) mutableState.update { it.copy(binge = home) }
-                if (guess && home.error == null && home.items.isNotEmpty()) {
+            if (state.value.bingeSelection == selection) {
+                mutableState.update { it.copy(binge = home) }
+                if (recommend && home.error == null && home.items.isNotEmpty()) {
                     persistUnviewedHomeCache(owner, home.items)
                 }
             }
         }
-    }
-
-    /** Signed in: the account's own feed; otherwise the anonymous one. A changed owner restarts the round. */
-    private suspend fun guessPage(append: Boolean, owner: String?, retryEmpty: Boolean): DramaPage {
-        val pager = guessPager?.takeIf { it.owner == owner && (append || (retryEmpty && it.canRetryEmptyPage)) }
-            ?: run {
-                val previous = guessPager
-                val historyKey = accounts.recommendationHistoryKey(owner)
-                GuessFeedPager(
-                    owner = owner,
-                    fetch = accounts::recommendations,
-                    previous = previous,
-                    history = recommendationHistory,
-                    historyKey = historyKey,
-                    fallbackOldestOnEmpty = true,
-                ).also { guessPager = it }
-            }
-        return pager.next(autoContinueEmpty = !append && !retryEmpty)
     }
 
     fun changeGenre(genre: String) {
@@ -1449,7 +1427,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         val current = state.value
         val owner = accounts.state.value.profile?.id
         if (card == null || !current.preloadRecommend || current.tab != AppTab.BINGE ||
-            current.bingeFeed != HomeFeed.GUESS || current.selectedCard != null || current.playerOpen ||
+            current.bingeSelection.genre != BingeGenre.ALL ||
+            current.bingeSelection.playlist != BingePlaylist.RECOMMEND ||
+            current.selectedCard != null || current.playerOpen ||
             owner != current.historyOwnerId || current.binge.items.none { it.id == card.id }) return
         val resume = immersiveHistoryFor(card.id)
         if (recentFeedPreviews.contains(card, owner, current.playbackQuality, resume)) return
@@ -1474,7 +1454,9 @@ class HongguoViewModel internal constructor(application: Application, castTransp
         val keepMedia = when {
             current.tab != AppTab.BINGE -> false
             current.selectedCard != null && current.playerReturnsToDetail -> false
-            current.selectedCard == null && switchedCard && current.bingeFeed == HomeFeed.GUESS -> true
+            current.selectedCard == null && switchedCard &&
+                current.bingeSelection.genre == BingeGenre.ALL &&
+                current.bingeSelection.playlist == BingePlaylist.RECOMMEND -> true
             else -> return
         }
         recentFeedPreviews.remember(card, ownerId, quality, detail, video, positionMs, resumeAtStart, keepMedia)

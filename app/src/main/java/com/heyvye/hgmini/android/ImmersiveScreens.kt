@@ -56,6 +56,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,6 +105,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -176,12 +179,6 @@ internal fun ImmersiveHome(
     BoxWithConstraints(
         Modifier.fillMaxSize().background(if (hostedVideo) Color.Transparent else Color.Black)
             .then(if (commentsVisible) Modifier.imePadding() else Modifier)
-            .homeFeedSwipe(
-                current = state.bingeFeed,
-                enabled = !commentsVisible && !topHolding,
-                order = BingeFeedOrder,
-                onSwitch = model::selectBingeFeed,
-            )
             .clipToBounds()
             .testTag("immersive_home"),
     ) {
@@ -193,7 +190,10 @@ internal fun ImmersiveHome(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
-                    Text(state.bingeFeed.loadingLabel, Modifier.padding(start = 12.dp), color = Color.White.copy(alpha = .8f), fontSize = 14.sp)
+                    Text(
+                        "正在查找新${state.bingeSelection.genre.label} · ${state.bingeSelection.playlist.label}…",
+                        Modifier.padding(start = 12.dp), color = Color.White.copy(alpha = .8f), fontSize = 14.sp,
+                    )
                 }
             }
             items.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(24.dp),
@@ -205,7 +205,7 @@ internal fun ImmersiveHome(
             }
             else -> {
                 // A saved page index belongs to the same recommendation list, including its first card.
-                val pager = key(state.bingeFeed, items.first().id) { rememberPagerState(pageCount = { items.size }) }
+                val pager = key(state.bingeSelection, items.first().id) { rememberPagerState(pageCount = { items.size }) }
                 val home = state.binge
                 val canLoadMore = previewEnabled && home.loaded && !home.loading && !home.loadingMore &&
                     home.hasMore && home.error == null
@@ -231,11 +231,12 @@ internal fun ImmersiveHome(
                 val preview = rememberFeedPreview(settledCard, previewEnabled, state.historyOwnerId, state.playbackQuality, model,
                     feedKey = feedKey) {
                     previewEnabled && commentsCardId == null && !pager.isScrollInProgress &&
-                        items.getOrNull(pager.currentPage)?.id == settledCard?.id && model.state.value.bingeFeed == state.bingeFeed
+                        items.getOrNull(pager.currentPage)?.id == settledCard?.id &&
+                        model.state.value.bingeSelection == state.bingeSelection
                 }
                 val app = LocalContext.current.applicationContext
-                val frames = remember(feedKey, state.bingeFeed, state.historyOwnerId, state.playbackQuality) {
-                    if (state.bingeFeed == HomeFeed.GUESS) RecentFeedFrames(cacheDir = { app.cacheDir }) else null
+                val frames = remember(feedKey, state.bingeSelection, state.historyOwnerId, state.playbackQuality) {
+                    if (state.bingeSelection.playlist == BingePlaylist.RECOMMEND) RecentFeedFrames(cacheDir = { app.cacheDir }) else null
                 }
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { frames?.clear() }
                 DisposableEffect(frames) { onDispose { frames?.close() } }
@@ -381,42 +382,14 @@ internal fun ImmersiveHome(
         }
         if (commentsVisible) return@BoxWithConstraints
         val topBarAlpha by animateFloatAsState(if (topHolding) 0.14f else 1f, tween(200), label = "immersive_top_alpha")
-        val tabs = rememberTabIndicator()
-        val tabScroll = rememberScrollState(Int.MAX_VALUE)
-        val feedTabs: @Composable () -> Unit = {
-            Row(
-                modifier = Modifier.horizontalScroll(tabScroll)
-                    .slidingIndicator(
-                        state = tabs,
-                        selected = state.bingeFeed,
-                        color = CoralGlow,
-                        width = 18.dp,
-                        height = 2.8.dp,
-                        bottom = 3.dp,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BingeFeedOrder.forEach { feed ->
-                    val selected = state.bingeFeed == feed
-                    val color by animatedTabColor(selected, Color.White, Color.White.copy(alpha = 0.60f))
-                    Box(
-                        modifier = Modifier
-                            .tabAnchor(tabs, feed)
-                            .revealSelectedHomeFeed(selected)
-                            .quietSelectable(selected) { model.selectBingeFeed(feed) }
-                            .heightIn(min = 40.dp)
-                            .padding(horizontal = 2.dp)
-                            .testTag("immersive_feed_${feed.name.lowercase()}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        HomeFeedLabel(feed, selected, color, 17.sp, FontWeight.Bold,
-                            style = TextStyle(shadow = FeedTextShadow))
-                    }
-                }
-            }
+        val feedSelectors: @Composable () -> Unit = {
+            BingeFeedSelectors(
+                selection = state.bingeSelection,
+                onGenre = model::selectBingeGenre,
+                onPlaylist = model::selectBingePlaylist,
+            )
         }
-        // Landscape hides the status bar, pins the channel tabs to the top center and shows the player's
+        // Landscape hides the status bar, pins the selectors to the top center and shows the player's
         // live clock/battery badge at the top right. Portrait keeps the original status-bar padded row.
         if (wide) {
             Box(
@@ -427,12 +400,12 @@ internal fun ImmersiveHome(
             ) {
                 IconButton(onClick = model::refreshBinge,
                     modifier = Modifier.align(Alignment.TopStart).testTag("immersive_refresh")) {
-                    Icon(AppIcons.Refresh, "刷新${state.bingeFeed.channelLabel}", tint = Color.White.copy(alpha = 0.92f))
+                    Icon(AppIcons.Refresh, "刷新${state.bingeSelection.genre.label}${state.bingeSelection.playlist.label}", tint = Color.White.copy(alpha = 0.92f))
                 }
                 Box(
                     modifier = Modifier.align(Alignment.TopCenter).height(48.dp),
                     contentAlignment = Alignment.Center,
-                ) { feedTabs() }
+                ) { feedSelectors() }
                 Row(
                     modifier = Modifier.align(Alignment.TopEnd),
                     verticalAlignment = Alignment.CenterVertically,
@@ -454,11 +427,114 @@ internal fun ImmersiveHome(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = model::refreshBinge, modifier = Modifier.testTag("immersive_refresh")) {
-                    Icon(AppIcons.Refresh, "刷新${state.bingeFeed.channelLabel}", tint = Color.White.copy(alpha = 0.92f))
+                    Icon(AppIcons.Refresh, "刷新${state.bingeSelection.genre.label}${state.bingeSelection.playlist.label}", tint = Color.White.copy(alpha = 0.92f))
                 }
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) { feedTabs() }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) { feedSelectors() }
                 IconButton(onClick = { model.selectTab(AppTab.SEARCH) }, modifier = Modifier.testTag("immersive_search")) {
                     Icon(AppIcons.Search, "搜索", tint = Color.White.copy(alpha = 0.92f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BingeFeedSelectors(
+    selection: BingeSelection,
+    onGenre: (BingeGenre) -> Unit,
+    onPlaylist: (BingePlaylist) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BingeDropdown(
+            current = selection.genre,
+            options = BingeGenre.entries,
+            label = { it.label },
+            tag = "immersive_binge_genre",
+            optionTag = { "immersive_binge_genre_${it.key}" },
+            onSelect = onGenre,
+        )
+        BingeDropdown(
+            current = selection.playlist,
+            options = BingePlaylist.entries,
+            label = { it.label },
+            tag = "immersive_binge_playlist",
+            optionTag = { "immersive_binge_playlist_${it.key}" },
+            onSelect = onPlaylist,
+        )
+    }
+}
+
+@Composable
+private fun <T> BingeDropdown(
+    current: T,
+    options: List<T>,
+    label: (T) -> String,
+    tag: String,
+    optionTag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val accent = PlayerOverlayAccent
+    val accentInk = OnPlayerAccent
+    val clickSource = remember { MutableInteractionSource() }
+    Box {
+        Row(
+            modifier = Modifier
+                .clickable(interactionSource = clickSource, indication = null, role = Role.Button) { open = true }
+                .heightIn(min = 40.dp)
+                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(label(current), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Icon(AppIcons.ExpandMore, null, tint = Color.White.copy(alpha = .90f), modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(PlayerOverlayRadius))
+                    .background(PlayerOverlayColor)
+                    .border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(PlayerOverlayRadius))
+                    .padding(15.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    options.forEach { option ->
+                        val selected = option == current
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) accent else Color.White.copy(alpha = .10f))
+                                .testTag(optionTag(option))
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    open = false
+                                    if (!selected) onSelect(option)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label(option),
+                                color = if (selected) accentInk else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -687,15 +763,31 @@ private fun ImmersiveFeedPage(card: DramaCard, page: Int, favorite: Boolean, wat
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (wide) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FeedStatusPill(card, preview, watched)
+                    val summaryShown = roomy && card.summary.isNotBlank()
+                    if (summaryShown) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FeedStatusPill(card, preview, watched)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    FeedTitle(card, page, roomy, { model.openDrama(card) }, summaryFirst = true)
+                                }
+                                FeedPlayButton(card, page, preview, watched, roomy, model, Modifier.width(widePlayWidth))
+                            }
+                        }
+                    } else {
+                        // 手机横屏没有简介：试播/热度标签跟着标题放在同一列，避免中间留出简介的空档。
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Box(Modifier.weight(1f)) {
-                                FeedTitle(card, page, roomy, { model.openDrama(card) }, summaryFirst = true)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FeedStatusPill(card, preview, watched)
+                                FeedTitle(card, page, roomy, { model.openDrama(card) })
                             }
                             FeedPlayButton(card, page, preview, watched, roomy, model, Modifier.width(widePlayWidth))
                         }

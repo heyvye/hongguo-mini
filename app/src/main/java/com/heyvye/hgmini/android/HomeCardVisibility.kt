@@ -27,11 +27,10 @@ internal val HomeFeed.loadingLabel: String
     get() = "正在查找新${channelLabel}…"
 
 internal fun HongguoUiState.canReportHomeCards(binge: Boolean = false): Boolean {
-    val feed = if (binge) bingeFeed else homeFeed
     val source = if (binge) this.binge else home
     return (tab == AppTab.HOME || tab == AppTab.BINGE) && selectedCard == null && !playerOpen && !themeOnboardingPending &&
         source.items.isNotEmpty() &&
-        (if (binge) feed in listOf(HomeFeed.GUESS, HomeFeed.LIVE_ACTION, HomeFeed.COMIC) else feed in HomeFeedOrder)
+        (if (binge) true else homeFeed in HomeFeedOrder)
 }
 
 /** Lazy grids can retain precomposed or animating entries outside their viewport. */
@@ -52,23 +51,23 @@ internal fun HomeCardVisibilityEffect(
     visiblePositions: (bottomInset: Int) -> Map<String, Int>,
 ) {
     if (!state.canReportHomeCards(binge) || !LocalPageActive.current || !LocalWindowInfo.current.isWindowFocused) return
-    val feed = if (binge) state.bingeFeed else state.homeFeed
+    val feedKey: Any = if (binge) state.bingeSelection else state.homeFeed
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val bottomInset = with(LocalDensity.current) { LocalNavClearance.current.roundToPx() }
     val positions by rememberUpdatedState(visiblePositions)
-    LaunchedEffect(model, lifecycle, feed, bottomInset, binge) {
+    LaunchedEffect(model, lifecycle, feedKey, bottomInset, binge) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow { positions(bottomInset) }.collectLatest { visible ->
                 if (visible.isEmpty()) return@collectLatest
                 // Let an incoming page finish sliding in. A new scroll or layout cancels this delay.
                 delay(300)
                 val current = model.state.value
-                val currentFeed = if (binge) current.bingeFeed else current.homeFeed
+                val currentFeedKey: Any = if (binge) current.bingeSelection else current.homeFeed
                 val source = if (binge) current.binge else current.home
-                if (!current.canReportHomeCards(binge) || currentFeed != feed ||
+                if (!current.canReportHomeCards(binge) || currentFeedKey != feedKey ||
                     positions(bottomInset) != visible) return@collectLatest
                 val ids = source.visibleCardIds(visible)
-                if (ids.isNotEmpty()) model.onHomeCardsVisible(feed, ids, binge)
+                if (ids.isNotEmpty()) model.onHomeCardsVisible(if (binge) HomeFeed.GUESS else state.homeFeed, ids, binge)
             }
         }
     }

@@ -102,6 +102,9 @@ internal object ThemePreferences {
     const val LIBRARY_TAB_ORDER = "library_tab_order"
     /** 分类筛选页使用精选题材还是精细主题/设定/背景。 */
     const val BROWSE_CONTENT_MODE = "browse_content_mode"
+    /** 刷剧顶部下拉选择：体裁与播放单。 */
+    const val BINGE_GENRE = "binge_genre"
+    const val BINGE_PLAYLIST = "binge_playlist"
 }
 
 internal val AppTab.isLibrary get() = this in LibraryTabOrder.DEFAULT.tabs

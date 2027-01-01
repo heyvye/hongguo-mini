@@ -83,7 +83,9 @@ internal fun nextRecommendationAfterVisible(items: List<DramaCard>, visibleKeys:
 internal fun RecommendationPreloadEffect(
     state: HongguoUiState, model: HongguoViewModel, nextCard: () -> DramaCard?,
 ) {
-    if (!state.preloadRecommend || state.tab != AppTab.BINGE || state.bingeFeed != HomeFeed.GUESS ||
+    if (!state.preloadRecommend || state.tab != AppTab.BINGE ||
+        state.bingeSelection.genre != BingeGenre.ALL ||
+        state.bingeSelection.playlist != BingePlaylist.RECOMMEND ||
         state.selectedCard != null || state.playerOpen || !LocalPageActive.current) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
