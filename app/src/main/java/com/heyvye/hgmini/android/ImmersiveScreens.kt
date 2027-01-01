@@ -601,6 +601,7 @@ private fun ImmersiveEpisodeComments(
     )
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun ImmersiveFeedPage(card: DramaCard, page: Int, favorite: Boolean, watched: LibraryEntry?,
                               model: HongguoViewModel, preview: FeedPreviewUi?,
