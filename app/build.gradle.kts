@@ -21,8 +21,8 @@ android {
         applicationId = "com.heyvye.hgmini"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").orElse("2").get().toInt()
-        versionName = providers.gradleProperty("appVersionName").orElse("1.0.1").get()
+        versionCode = providers.gradleProperty("appVersionCode").orElse("3").get().toInt()
+        versionName = providers.gradleProperty("appVersionName").orElse("1.0.2").get()
         buildConfigField("String", "UPDATE_REPOSITORY", "\"heyvye/hongguo-mini\"")
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://github.com/heyvye/hongguo-mini/releases/latest/download/update.json\"")
         testInstrumentationRunner = "com.heyvye.hgmini.HongguoTestRunner"
